@@ -1,0 +1,242 @@
+using PointPatterns.Exploration;
+using PointPatterns.Statistics;
+
+namespace PointPatterns.Tests;
+
+/// <summary>
+/// Validación contra spatstat. Tolerancias del plan: estimadores deterministas ≤ 1e-6 relativo.
+/// Las cantidades que spatstat calcula sobre una máscara de píxeles se comparan con tolerancias
+/// más amplias, documentadas en cada prueba.
+/// </summary>
+public class ExplorationTests
+{
+    private const double Exact = 1e-6;
+
+    [Theory]
+    [MemberData(nameof(SpatstatFixture.All), MemberType = typeof(SpatstatFixture))]
+    public void Intensity_MatchesSpatstat(string name)
+    {
+        var f = SpatstatFixture.Load(name);
+        var r = IntensityAnalysis.Compute(f.ToPattern());
+        Assert.Equal(f.N, r.Count);
+        Tol.Close(f.Intensity, r.Intensity, Exact, "λ");
+        Tol.Close(Math.Sqrt(f.N) / f.Window.Area, r.StandardError, Exact, "EE");
+    }
+
+    [Theory]
+    [MemberData(nameof(SpatstatFixture.All), MemberType = typeof(SpatstatFixture))]
+    public void NearestNeighbourDistances_MatchSpatstat(string name)
+    {
+        var f = SpatstatFixture.Load(name);
+        Tol.AllClose(f.Nndist, NearestNeighbour.Distances(f.ToPattern()), Exact, "nndist");
+    }
+
+    [Theory]
+    [MemberData(nameof(SpatstatFixture.All), MemberType = typeof(SpatstatFixture))]
+    public void ClarkEvans_MatchesSpatstat(string name)
+    {
+        var f = SpatstatFixture.Load(name);
+        var x = f.ToPattern();
+        var two = ClarkEvans.Compute(x);
+        Tol.Close(f.Clarkevans.Naive, two.R, Exact, "R");
+        Tol.Close(f.Clarkevans.PNaive, two.PValue, Exact, "p bilateral");
+        Tol.Close(f.Clarkevans.PNaiveClustered, ClarkEvans.Compute(x, alternative: Alternative.Clustered).PValue, Exact, "p agregación");
+        Tol.Close(f.Clarkevans.PNaiveRegular, ClarkEvans.Compute(x, alternative: Alternative.Regular).PValue, Exact, "p regularidad");
+
+        if (f.Clarkevans.Donnelly is double rd)
+        {
+            var d = ClarkEvans.Compute(x, ClarkEvansCorrection.Donnelly);
+            Tol.Close(rd, d.R, Exact, "R Donnelly");
+            Tol.Close(f.Clarkevans.PDonnelly!.Value, d.PValue, Exact, "p Donnelly");
+        }
+        else
+        {
+            Assert.Throws<InvalidOperationException>(() => ClarkEvans.Compute(x, ClarkEvansCorrection.Donnelly));
+        }
+    }
+
+    [Fact]
+    public void ClarkEvans_ClassifiesReferencePatterns()
+    {
+        Assert.Equal("Regularidad significativa", ClarkEvans.Compute(SpatstatFixture.Load("cells").ToPattern()).Interpretation());
+        Assert.Equal("Agregación significativa", ClarkEvans.Compute(SpatstatFixture.Load("redwood").ToPattern()).Interpretation());
+        Assert.StartsWith("No se rechaza", ClarkEvans.Compute(SpatstatFixture.Load("japanesepines").ToPattern()).Interpretation());
+    }
+
+    [Theory]
+    [MemberData(nameof(SpatstatFixture.All), MemberType = typeof(SpatstatFixture))]
+    public void QuadratTest_MatchesSpatstat(string name)
+    {
+        var f = SpatstatFixture.Load(name);
+        var x = f.ToPattern();
+        foreach (var q in f.Quadrat)
+        {
+            var r = QuadratTest.Compute(x, q.Nx, q.Ny);
+            Assert.Equal((int)q.Df, r.DegreesOfFreedom);
+            Tol.Close(q.X2, r.ChiSquared, Exact, $"X² {q.Nx}x{q.Ny}");
+            Tol.Close(q.P, r.PValue, Exact, $"p {q.Nx}x{q.Ny}");
+
+            // spatstat ordena los cuadrantes de otra forma: se comparan los pares (observado, esperado) ordenados.
+            var expected = q.Observed.Zip(q.Expected).OrderBy(t => t.First).ThenBy(t => t.Second).ToList();
+            var actual = r.Quadrats.Select(t => ((double)t.Observed, t.Expected)).OrderBy(t => t.Item1).ThenBy(t => t.Expected).ToList();
+            Assert.Equal(expected.Count, actual.Count);
+            for (int i = 0; i < expected.Count; i++)
+            {
+                Assert.Equal(expected[i].First, actual[i].Item1);
+                Tol.Close(expected[i].Second, actual[i].Expected, Exact, "esperado");
+            }
+        }
+    }
+
+    [Fact]
+    public void QuadratTest_MorisitaIndex_FollowsDefinition()
+    {
+        var x = SpatstatFixture.Load("redwood").ToPattern();
+        var r = QuadratTest.Compute(x, 4, 4);
+        int n = x.Count, q = r.Quadrats.Count;
+        double expected = q * r.Quadrats.Sum(t => t.Observed * (t.Observed - 1.0)) / (n * (n - 1.0));
+        Assert.Equal(expected, r.MorisitaIndex, 12);
+        Assert.True(r.MorisitaIndex > 1, "redwood está agregado");
+    }
+
+    [Theory]
+    [MemberData(nameof(SpatstatFixture.All), MemberType = typeof(SpatstatFixture))]
+    public void KernelAtPoints_WithoutEdgeCorrection_MatchesSpatstat(string name)
+    {
+        var f = SpatstatFixture.Load(name);
+        var x = f.ToPattern();
+        foreach (var k in f.Kernel)
+        {
+            var type = k.Kernel == "gaussian" ? KernelType.Gaussian : KernelType.Quartic;
+            var opts = new KernelOptions(k.Sigma, type, EdgeCorrection.None);
+            Tol.AllClose(k.Noedge, KernelDensity.AtPoints(x, opts, leaveOneOut: false), Exact, $"{k.Kernel} σ={k.Sigma}");
+            Tol.AllClose(k.NoedgeLoo, KernelDensity.AtPoints(x, opts, leaveOneOut: true), Exact, $"{k.Kernel} σ={k.Sigma} loo");
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(SpatstatFixture.All), MemberType = typeof(SpatstatFixture))]
+    public void KernelAtPoints_WithEdgeCorrection_MatchesSpatstat(string name)
+    {
+        var f = SpatstatFixture.Load(name);
+        var x = f.ToPattern();
+        // Ventana rectangular: spatstat usa la masa gaussiana exacta. Ventana poligonal: la referencia de e(x)
+        // se calcula en R con integrate() (ver tools/R/generate_fixtures.R; la FFT de spatstat sobre píxeles se
+        // desvía del valor real). En ambos casos se exige la tolerancia estricta.
+        const double tol = Exact;
+        foreach (var k in f.Kernel.Where(k => k.EdgeLoo is not null))
+        {
+            Tol.AllClose(k.EdgeLoo!, KernelDensity.AtPoints(x, new KernelOptions(k.Sigma, KernelType.Gaussian, EdgeCorrection.Uniform)), tol, $"uniforme σ={k.Sigma}");
+            Tol.AllClose(k.EdgeDiggleLoo!, KernelDensity.AtPoints(x, new KernelOptions(k.Sigma, KernelType.Gaussian, EdgeCorrection.Diggle)), tol, $"Diggle σ={k.Sigma}");
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(SpatstatFixture.All), MemberType = typeof(SpatstatFixture))]
+    public void KernelGrid_MatchesSpatstatImage(string name)
+    {
+        var f = SpatstatFixture.Load(name);
+        var x = f.ToPattern();
+        int cols = f.Pixels.Xcol.Length, rows = f.Pixels.Yrow.Length;
+        var noedge = KernelDensity.OnGrid(x, new KernelOptions(f.Pixels.Sigma, KernelType.Gaussian, EdgeCorrection.None), cols, rows);
+        var edge = KernelDensity.OnGrid(x, new KernelOptions(f.Pixels.Sigma, KernelType.Gaussian, EdgeCorrection.Uniform), cols, rows);
+
+        for (int c = 0; c < cols; c++) Tol.Close(f.Pixels.Xcol[c], noedge.CellCenterX(c), 1e-9, "xcol");
+        for (int r = 0; r < rows; r++) Tol.Close(f.Pixels.Yrow[r], noedge.CellCenterY(r), 1e-9, "yrow");
+
+        // spatstat discretiza los puntos al centro de su píxel antes de convolucionar por FFT; nosotros sumamos
+        // el kernel exacto en cada celda. Con 64 × 64 píxeles la diferencia máxima, relativa al máximo de la
+        // superficie, queda por debajo de 5 %; la comparación exacta se hace en los puntos (pruebas anteriores).
+        CompareImage(f.Pixels.Noedge, noedge, 0.05, "sin borde");
+        CompareImage(f.Pixels.Edge, edge, 0.05, "con borde");
+    }
+
+    private static void CompareImage(double?[] expected, DensityGrid actual, double tol, string what)
+    {
+        Assert.Equal(expected.Length, actual.Values.Length);
+        double max = expected.Where(v => v.HasValue).Max(v => v!.Value);
+        int insideMismatch = 0;
+        double worst = 0;
+        for (int i = 0; i < expected.Length; i++)
+        {
+            bool e = expected[i].HasValue, a = !double.IsNaN(actual.Values[i]);
+            if (e != a) { insideMismatch++; continue; }
+            if (e) worst = Math.Max(worst, Math.Abs(expected[i]!.Value - actual.Values[i]) / max);
+        }
+        // Algunos píxeles del borde pueden clasificarse distinto (centro exactamente sobre el contorno).
+        Assert.True(insideMismatch <= expected.Length / 200, $"{what}: {insideMismatch} píxeles con distinta pertenencia a W");
+        Assert.True(worst <= tol, $"{what}: diferencia máxima relativa {worst:P2}");
+    }
+
+    [Theory]
+    [MemberData(nameof(SpatstatFixture.All), MemberType = typeof(SpatstatFixture))]
+    public void ScottBandwidth_MatchesSpatstat(string name)
+    {
+        var f = SpatstatFixture.Load(name);
+        var x = f.ToPattern();
+        var (sx, sy) = Bandwidth.Scott(x);
+        Tol.Close(f.Bandwidth.Scott[0], sx, Exact, "σx");
+        Tol.Close(f.Bandwidth.Scott[1], sy, Exact, "σy");
+        Tol.Close(f.Bandwidth.ScottIso, Bandwidth.ScottIsotropic(x), Exact, "σ iso");
+    }
+
+    [Theory]
+    [MemberData(nameof(SpatstatFixture.All), MemberType = typeof(SpatstatFixture))]
+    public void LikelihoodCrossValidation_MatchesSpatstat(string name)
+    {
+        var f = SpatstatFixture.Load(name);
+        var x = f.ToPattern();
+        var sel = Bandwidth.LikelihoodCrossValidation(x);
+        Tol.AllClose(f.Bandwidth.PplSigma, sel.Candidates, Exact, "σ candidatos");
+        // En la ventana poligonal el criterio de referencia usa e(x) integrado con integrate() en R.
+        Tol.AllClose(f.Bandwidth.PplCv, sel.Criterion, Exact, "criterio");
+        Tol.Close(f.Bandwidth.Ppl, sel.Sigma, Exact, "σ elegido");
+    }
+
+    [Theory]
+    [InlineData(KernelType.Gaussian)]
+    [InlineData(KernelType.Quartic)]
+    public void KernelMassInPolygon_MatchesSymmetryAndClosedForm(KernelType kernel)
+    {
+        // Un rectángulo con un vértice colineal extra no se reconoce como rectángulo: fuerza la integración por aristas.
+        var ring = new[]
+        {
+            new Geometry.Point2D(0, 0), new Geometry.Point2D(5, 0), new Geometry.Point2D(10, 0),
+            new Geometry.Point2D(10, 6), new Geometry.Point2D(0, 6),
+        };
+        var w = Geometry.Window.FromRings(new[] { ring });
+        Assert.False(w.IsRectangle);
+        // Con σ = 0,3 los demás bordes quedan a 10σ o más: masas 1, 1/2 y 1/4 por simetría.
+        var narrow = new KernelOptions(0.3, kernel);
+        Assert.Equal(1.0, KernelDensity.KernelMassInWindow(w, narrow, new Geometry.Point2D(5, 3)), 10);
+        Assert.Equal(0.5, KernelDensity.KernelMassInWindow(w, narrow, new Geometry.Point2D(5, 0)), 10);
+        Assert.Equal(0.25, KernelDensity.KernelMassInWindow(w, narrow, new Geometry.Point2D(10, 6)), 10);
+        Assert.Equal(0.5, KernelDensity.KernelMassInWindow(w, narrow, new Geometry.Point2D(0, 3)), 10);
+
+        var o = new KernelOptions(0.7, kernel);
+
+        if (kernel == KernelType.Gaussian)
+        {
+            // Contra la fórmula cerrada de la ventana rectangular: Φ en x por Φ en y.
+            var rect = Geometry.Window.Rectangle(0, 10, 0, 6);
+            var pattern = new PointPattern(new[] { new Geometry.Point2D(1, 1) }, rect);
+            var rng = new Random(7);
+            var locs = Enumerable.Range(0, 200).Select(_ => new Geometry.Point2D(rng.NextDouble() * 12 - 1, rng.NextDouble() * 8 - 1)).ToArray();
+            var exact = KernelDensity.EdgeWeightsAt(pattern, o, locs);
+            for (int i = 0; i < locs.Length; i++)
+                Assert.Equal(exact[i], KernelDensity.KernelMassInWindow(w, o, locs[i]), 10);
+        }
+    }
+
+    [Fact]
+    public void KernelMassInPolygon_HandlesHoles()
+    {
+        var outer = new[] { new Geometry.Point2D(0, 0), new Geometry.Point2D(0, 20), new Geometry.Point2D(20, 20), new Geometry.Point2D(20, 0) };
+        var hole = new[] { new Geometry.Point2D(8, 8), new Geometry.Point2D(12, 8), new Geometry.Point2D(12, 12), new Geometry.Point2D(8, 12) };
+        var w = Geometry.Window.FromRings(new[] { outer, hole });
+        var o = new KernelOptions(1.0);
+        // Centro del hueco: la masa es 1 menos la del cuadrado de lado 4 (fórmula cerrada).
+        double inHole = Math.Pow(SpecialFunctions.NormalCdf(2) - SpecialFunctions.NormalCdf(-2), 2);
+        Assert.Equal(1 - inHole, KernelDensity.KernelMassInWindow(w, o, new Geometry.Point2D(10, 10)), 10);
+    }
+}

@@ -1,3 +1,9 @@
 <Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PointPatterns.Core/PointPatterns.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PointPatterns.Tests/PointPatterns.Tests.csproj" />
+  </Folder>
   <Project Path="PointPattern_Pro/PointPattern_Pro.csproj" />
 </Solution>
