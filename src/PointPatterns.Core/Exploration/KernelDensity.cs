@@ -116,11 +116,29 @@ public static class KernelDensity
     }
 
     /// <summary>Superficie de intensidad en una grilla de <paramref name="columns"/> × <paramref name="rows"/> sobre el rectángulo envolvente de la ventana.</summary>
-    public static DensityGrid OnGrid(PointPattern pattern, KernelOptions options, int columns, int rows, CancellationToken cancel = default)
+    public static DensityGrid OnGrid(PointPattern pattern, KernelOptions options, int columns, int rows, CancellationToken cancel = default) =>
+        OnGrid(pattern, options, pattern.Window.Bounds, columns, rows, cancel);
+
+    /// <summary>
+    /// Superficie de intensidad en una grilla de celdas cuadradas de lado <paramref name="cellSize"/>, anclada en la
+    /// esquina inferior izquierda de la ventana (la extensión puede sobrepasar la ventana por menos de una celda).
+    /// </summary>
+    public static DensityGrid OnSquareGrid(PointPattern pattern, KernelOptions options, double cellSize, CancellationToken cancel = default)
+    {
+        if (!(cellSize > 0)) throw new ArgumentException("El tamaño de celda debe ser positivo.");
+        var b = pattern.Window.Bounds;
+        int cols = Math.Max(2, (int)Math.Ceiling(b.Width / cellSize));
+        int rows = Math.Max(2, (int)Math.Ceiling(b.Height / cellSize));
+        if ((long)cols * rows > 25_000_000) throw new ArgumentException("La grilla supera 25 millones de celdas; aumente el tamaño de celda.");
+        var ext = new Envelope(b.MinX, b.MinY, b.MinX + cols * cellSize, b.MinY + rows * cellSize);
+        return OnGrid(pattern, options, ext, cols, rows, cancel);
+    }
+
+    /// <summary>Superficie de intensidad en una grilla de <paramref name="columns"/> × <paramref name="rows"/> sobre <paramref name="ext"/>.</summary>
+    public static DensityGrid OnGrid(PointPattern pattern, KernelOptions options, Envelope ext, int columns, int rows, CancellationToken cancel = default)
     {
         if (columns < 2 || rows < 2) throw new ArgumentException("La grilla debe tener al menos 2 × 2 celdas.");
         var w = pattern.Window;
-        var ext = w.Bounds;
         double cw = ext.Width / columns, ch = ext.Height / rows;
         var pts = pattern.Points;
         var tree = pattern.Tree;

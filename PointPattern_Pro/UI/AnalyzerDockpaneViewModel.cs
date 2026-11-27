@@ -1,0 +1,458 @@
+using ArcGIS.Desktop.Framework;
+using ArcGIS.Desktop.Framework.Contracts;
+using ArcGIS.Desktop.Framework.Threading.Tasks;
+using ArcGIS.Desktop.Mapping;
+using ArcGIS.Desktop.Mapping.Events;
+using PointPattern_Pro.Data;
+using PointPatterns.Exploration;
+using PointPatterns.Statistics;
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows.Input;
+
+namespace PointPattern_Pro.UI
+{
+    /// <summary>Pestañas del analizador, en el orden en que aparecen.</summary>
+    internal enum AnalyzerTab
+    {
+        NearestNeighbour = 0,
+        Quadrats = 1,
+        Kernel = 2,
+    }
+
+    /// <summary>Una capa (o la opción «ninguna») en una lista desplegable.</summary>
+    internal sealed class LayerItem
+    {
+        public LayerItem(FeatureLayer layer, string name)
+        {
+            Layer = layer;
+            Name = name;
+        }
+
+        public FeatureLayer Layer { get; }
+        public string Name { get; }
+        public override string ToString() => Name;
+    }
+
+    /// <summary>Una opción de lista desplegable con su texto en español.</summary>
+    internal sealed record Choice<T>(T Value, string Name)
+    {
+        public override string ToString() => Name;
+    }
+
+    internal enum BandwidthMethod
+    {
+        Scott,
+        LikelihoodCrossValidation,
+        Manual,
+    }
+
+    /// <summary>Dockpane «Analizador de patrones»: datos de entrada y análisis exploratorio (fase 1).</summary>
+    internal class AnalyzerDockpaneViewModel : DockPane
+    {
+        private const string DockPaneId = "PointPattern_Pro_AnalyzerDockpane";
+
+        protected AnalyzerDockpaneViewModel()
+        {
+            Alternatives = new[]
+            {
+                new Choice<Alternative>(Alternative.TwoSided, "Bilateral (distinto de CSR)"),
+                new Choice<Alternative>(Alternative.Clustered, "Agregación"),
+                new Choice<Alternative>(Alternative.Regular, "Regularidad"),
+            };
+            Kernels = new[]
+            {
+                new Choice<KernelType>(KernelType.Gaussian, "Gaussiano"),
+                new Choice<KernelType>(KernelType.Quartic, "Cuártico (como Kernel Density de ArcGIS)"),
+            };
+            BandwidthMethods = new[]
+            {
+                new Choice<BandwidthMethod>(BandwidthMethod.Scott, "Regla de Scott"),
+                new Choice<BandwidthMethod>(BandwidthMethod.LikelihoodCrossValidation, "Validación cruzada (verosimilitud)"),
+                new Choice<BandwidthMethod>(BandwidthMethod.Manual, "Manual"),
+            };
+            EdgeCorrections = new[]
+            {
+                new Choice<EdgeCorrection>(EdgeCorrection.Uniform, "Uniforme"),
+                new Choice<EdgeCorrection>(EdgeCorrection.Diggle, "Diggle"),
+                new Choice<EdgeCorrection>(EdgeCorrection.None, "Ninguna"),
+            };
+            _alternative = Alternatives[0];
+            _kernel = Kernels[0];
+            _bandwidthMethod = BandwidthMethods[0];
+            _edgeCorrection = EdgeCorrections[0];
+
+            RefreshLayersCommand = new RelayCommand(RefreshLayers, () => true);
+            ValidateCommand = new RelayCommand(async () => await RunAsync(AnalyzeData), CanRun);
+            NearestNeighbourCommand = new RelayCommand(async () => await RunAsync(AnalyzeNearestNeighbour), CanRun);
+            QuadratCommand = new RelayCommand(async () => await RunAsync(AnalyzeQuadrats), CanRun);
+            KernelCommand = new RelayCommand(async () => await RunKernelAsync(), CanRun);
+
+            ActiveMapViewChangedEvent.Subscribe(_ => RefreshLayersOnUi());
+            LayersAddedEvent.Subscribe(_ => RefreshLayersOnUi());
+            LayersRemovedEvent.Subscribe(_ => RefreshLayersOnUi());
+        }
+
+        /// <summary>Muestra el dockpane en la pestaña indicada.</summary>
+        internal static void Show(AnalyzerTab tab)
+        {
+            if (FrameworkApplication.DockPaneManager.Find(DockPaneId) is not AnalyzerDockpaneViewModel pane) return;
+            pane.SelectedTab = (int)tab;
+            pane.Activate();
+        }
+
+        protected override Task InitializeAsync()
+        {
+            RefreshLayers();
+            return base.InitializeAsync();
+        }
+
+        #region Datos de entrada
+
+        public ObservableCollection<LayerItem> PointLayers { get; } = new();
+        public ObservableCollection<LayerItem> WindowLayers { get; } = new();
+
+        private LayerItem _pointLayer;
+        public LayerItem PointLayer
+        {
+            get => _pointLayer;
+            set => SetProperty(ref _pointLayer, value);
+        }
+
+        private LayerItem _windowLayer;
+        public LayerItem WindowLayer
+        {
+            get => _windowLayer;
+            set => SetProperty(ref _windowLayer, value);
+        }
+
+        private bool _selectedOnly;
+        public bool SelectedOnly
+        {
+            get => _selectedOnly;
+            set => SetProperty(ref _selectedOnly, value);
+        }
+
+        private int _selectedTab;
+        public int SelectedTab
+        {
+            get => _selectedTab;
+            set => SetProperty(ref _selectedTab, value);
+        }
+
+        private void RefreshLayersOnUi()
+        {
+            var dispatcher = System.Windows.Application.Current?.Dispatcher;
+            if (dispatcher == null || dispatcher.CheckAccess()) RefreshLayers();
+            else dispatcher.BeginInvoke(new Action(RefreshLayers));
+        }
+
+        private void RefreshLayers()
+        {
+            var map = MapView.Active?.Map;
+            var layers = map?.GetLayersAsFlattenedList().OfType<FeatureLayer>().ToList() ?? new List<FeatureLayer>();
+            string prevPoint = PointLayer?.Layer?.URI, prevWindow = WindowLayer?.Layer?.URI;
+
+            PointLayers.Clear();
+            foreach (var l in layers.Where(l => l.ShapeType == ArcGIS.Core.CIM.esriGeometryType.esriGeometryPoint
+                                             || l.ShapeType == ArcGIS.Core.CIM.esriGeometryType.esriGeometryMultipoint))
+                PointLayers.Add(new LayerItem(l, l.Name));
+
+            WindowLayers.Clear();
+            WindowLayers.Add(new LayerItem(null, "(rectángulo envolvente de los puntos)"));
+            foreach (var l in layers.Where(l => l.ShapeType == ArcGIS.Core.CIM.esriGeometryType.esriGeometryPolygon))
+                WindowLayers.Add(new LayerItem(l, l.Name));
+
+            PointLayer = PointLayers.FirstOrDefault(i => i.Layer.URI == prevPoint) ?? PointLayers.FirstOrDefault();
+            WindowLayer = WindowLayers.FirstOrDefault(i => i.Layer != null && i.Layer.URI == prevWindow) ?? WindowLayers[0];
+        }
+
+        #endregion
+
+        #region Parámetros
+
+        public IReadOnlyList<Choice<Alternative>> Alternatives { get; }
+        public IReadOnlyList<Choice<KernelType>> Kernels { get; }
+        public IReadOnlyList<Choice<BandwidthMethod>> BandwidthMethods { get; }
+        public IReadOnlyList<Choice<EdgeCorrection>> EdgeCorrections { get; }
+
+        private Choice<Alternative> _alternative;
+        public Choice<Alternative> SelectedAlternative
+        {
+            get => _alternative;
+            set => SetProperty(ref _alternative, value);
+        }
+
+        private string _quadratColumns = "4";
+        public string QuadratColumns
+        {
+            get => _quadratColumns;
+            set => SetProperty(ref _quadratColumns, value);
+        }
+
+        private string _quadratRows = "4";
+        public string QuadratRows
+        {
+            get => _quadratRows;
+            set => SetProperty(ref _quadratRows, value);
+        }
+
+        private Choice<KernelType> _kernel;
+        public Choice<KernelType> Kernel
+        {
+            get => _kernel;
+            set => SetProperty(ref _kernel, value);
+        }
+
+        private Choice<BandwidthMethod> _bandwidthMethod;
+        public Choice<BandwidthMethod> BandwidthMethodChoice
+        {
+            get => _bandwidthMethod;
+            set
+            {
+                SetProperty(ref _bandwidthMethod, value);
+                NotifyPropertyChanged(nameof(IsManualBandwidth));
+            }
+        }
+
+        public bool IsManualBandwidth => _bandwidthMethod?.Value == BandwidthMethod.Manual;
+
+        private string _sigma = "";
+        public string Sigma
+        {
+            get => _sigma;
+            set => SetProperty(ref _sigma, value);
+        }
+
+        private Choice<EdgeCorrection> _edgeCorrection;
+        public Choice<EdgeCorrection> EdgeCorrectionChoice
+        {
+            get => _edgeCorrection;
+            set => SetProperty(ref _edgeCorrection, value);
+        }
+
+        private string _cellSize = "";
+        /// <summary>Tamaño de celda del ráster; vacío = lado mayor de la ventana / 250.</summary>
+        public string CellSize
+        {
+            get => _cellSize;
+            set => SetProperty(ref _cellSize, value);
+        }
+
+        #endregion
+
+        #region Estado y resultados
+
+        private bool _isBusy;
+        public bool IsRunning
+        {
+            get => _isBusy;
+            set
+            {
+                SetProperty(ref _isBusy, value);
+                System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+            }
+        }
+
+        private string _status = "Elija una capa de puntos y un análisis.";
+        public string Status
+        {
+            get => _status;
+            set => SetProperty(ref _status, value);
+        }
+
+        private string _results = "";
+        public string Results
+        {
+            get => _results;
+            set => SetProperty(ref _results, value);
+        }
+
+        public ICommand RefreshLayersCommand { get; }
+        public ICommand ValidateCommand { get; }
+        public ICommand NearestNeighbourCommand { get; }
+        public ICommand QuadratCommand { get; }
+        public ICommand KernelCommand { get; }
+
+        private bool CanRun() => !IsRunning && PointLayer?.Layer != null;
+
+        #endregion
+
+        #region Ejecución
+
+        private async Task<LoadedPattern> LoadAsync()
+        {
+            Status = "Leyendo capas…";
+            var pointLayer = PointLayer?.Layer;
+            var windowLayer = WindowLayer?.Layer;
+            bool selectedOnly = SelectedOnly;
+            return await QueuedTask.Run(() => PatternLoader.Load(pointLayer, windowLayer, selectedOnly));
+        }
+
+        private async Task RunAsync(Func<LoadedPattern, string> analysis)
+        {
+            if (IsRunning) return;
+            IsRunning = true;
+            try
+            {
+                var data = await LoadAsync();
+                Status = "Calculando…";
+                string text = await Task.Run(() => analysis(data));
+                Results = Header(data) + text;
+                Status = "Listo.";
+            }
+            catch (Exception ex)
+            {
+                Status = "No se pudo completar el análisis.";
+                Results = "Error: " + ex.Message;
+            }
+            finally
+            {
+                IsRunning = false;
+            }
+        }
+
+        private static string Header(LoadedPattern d)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine($"Capa: {d.PointLayerName}   Ventana: {d.WindowDescription}");
+            sb.AppendLine($"Sistema de coordenadas: {d.SpatialReference.Name}");
+            sb.AppendLine(new string('─', 60));
+            return sb.ToString();
+        }
+
+        private static string AnalyzeData(LoadedPattern d) =>
+            ExplorationReport.Summary(d.Pattern, d.Discarded, d.Duplicates, d.Unit);
+
+        private string AnalyzeNearestNeighbour(LoadedPattern d)
+        {
+            var alt = SelectedAlternative.Value;
+            var x = d.Pattern;
+            var nnd = NearestNeighbour.Distances(x);
+            var ce = ClarkEvans.Compute(x, ClarkEvansCorrection.None, alt, nnd);
+            var donnelly = x.Window.IsRectangle ? ClarkEvans.Compute(x, ClarkEvansCorrection.Donnelly, alt, nnd) : null;
+            return AnalyzeData(d) + Environment.NewLine
+                 + ExplorationReport.Intensity(IntensityAnalysis.Compute(x), d.Unit) + Environment.NewLine
+                 + ExplorationReport.NearestNeighbour(nnd, ce, donnelly, d.Unit);
+        }
+
+        private string AnalyzeQuadrats(LoadedPattern d)
+        {
+            int nx = ParseInt(QuadratColumns, "columnas");
+            int ny = ParseInt(QuadratRows, "filas");
+            var r = QuadratTest.Compute(d.Pattern, nx, ny, SelectedAlternative.Value);
+            return ExplorationReport.Quadrats(r);
+        }
+
+        private async Task RunKernelAsync()
+        {
+            if (IsRunning) return;
+            IsRunning = true;
+            try
+            {
+                var data = await LoadAsync();
+                var x = data.Pattern;
+                var kernel = Kernel.Value;
+                var method = BandwidthMethodChoice.Value;
+                var edge = EdgeCorrectionChoice.Value;
+                double? manualSigma = method == BandwidthMethod.Manual ? ParseDouble(Sigma, "σ") : null;
+                double? cell = string.IsNullOrWhiteSpace(CellSize) ? null : ParseDouble(CellSize, "tamaño de celda");
+
+                Status = method == BandwidthMethod.LikelihoodCrossValidation ? "Eligiendo el ancho de banda…" : "Calculando la superficie…";
+                var (options, grid, note) = await Task.Run(() =>
+                {
+                    double sigma;
+                    string bwNote;
+                    switch (method)
+                    {
+                        case BandwidthMethod.LikelihoodCrossValidation:
+                            var sel = Bandwidth.LikelihoodCrossValidation(x, kernel: kernel);
+                            sigma = sel.Sigma;
+                            bwNote = sel.AtBoundary
+                                ? "validación cruzada; el óptimo quedó en el extremo del rango probado"
+                                : "validación cruzada por verosimilitud";
+                            break;
+                        case BandwidthMethod.Manual:
+                            sigma = manualSigma.Value;
+                            bwNote = "manual";
+                            break;
+                        default:
+                            sigma = Bandwidth.ScottIsotropic(x);
+                            bwNote = "regla de Scott";
+                            break;
+                    }
+                    var opts = new KernelOptions(sigma, kernel, edge);
+                    var b = x.Window.Bounds;
+                    double cellSize = cell ?? Math.Max(b.Width, b.Height) / 250.0;
+                    return (opts, KernelDensity.OnSquareGrid(x, opts, cellSize), bwNote);
+                });
+
+                Status = "Guardando el ráster…";
+                string name = "Densidad_kernel_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
+                string path = await DensityRasterWriter.WriteAndAddAsync(grid, data.SpatialReference, name);
+
+                Results = Header(data) + ExplorationReport.Kernel(options, grid, data.Unit, note)
+                          + $"  Ráster: {path}" + Environment.NewLine;
+                if (manualSigma == null) Sigma = options.Sigma.ToString("G6", CultureInfo.CurrentCulture);
+                Status = "Listo. La superficie se agregó al mapa.";
+            }
+            catch (Exception ex)
+            {
+                Status = "No se pudo completar el análisis.";
+                Results = "Error: " + ex.Message;
+            }
+            finally
+            {
+                IsRunning = false;
+            }
+        }
+
+        private static int ParseInt(string text, string what)
+        {
+            if (int.TryParse(text, NumberStyles.Integer, CultureInfo.CurrentCulture, out int v) && v > 0) return v;
+            throw new FormatException($"El número de {what} debe ser un entero positivo.");
+        }
+
+        private static double ParseDouble(string text, string what)
+        {
+            if ((double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out double v)
+                 || double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out v)) && v > 0)
+                return v;
+            throw new FormatException($"El valor de {what} debe ser un número positivo.");
+        }
+
+        #endregion
+    }
+
+    /// <summary>Botón que abre el analizador en una pestaña.</summary>
+    internal abstract class ShowAnalyzerButtonBase : Button
+    {
+        protected abstract AnalyzerTab Tab { get; }
+        protected override void OnClick() => AnalyzerDockpaneViewModel.Show(Tab);
+    }
+
+    internal class ShowAnalyzerButton : ShowAnalyzerButtonBase
+    {
+        protected override AnalyzerTab Tab => AnalyzerTab.NearestNeighbour;
+    }
+
+    internal class NearestNeighbourButton : ShowAnalyzerButtonBase
+    {
+        protected override AnalyzerTab Tab => AnalyzerTab.NearestNeighbour;
+    }
+
+    internal class QuadratButton : ShowAnalyzerButtonBase
+    {
+        protected override AnalyzerTab Tab => AnalyzerTab.Quadrats;
+    }
+
+    internal class KernelButton : ShowAnalyzerButtonBase
+    {
+        protected override AnalyzerTab Tab => AnalyzerTab.Kernel;
+    }
+}

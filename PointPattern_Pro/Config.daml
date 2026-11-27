@@ -5,39 +5,65 @@
         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
         xsi:schemaLocation="http://schemas.esri.com/DADF/Registry file:///C:/Program%20Files/ArcGIS/Pro/bin/ArcGIS.Desktop.Framework.xsd">
 
-  <AddInInfo id="{f2a55e07-bd84-4a90-8bf0-dc12da5a8906}" version="1.0" desktopVersion="3.7.1901" product="ArcGISPro">
-    <Name>PointPattern_Pro</Name>   
-    <Description>PointPattern_Pro description</Description>
+  <AddInInfo id="{f2a55e07-bd84-4a90-8bf0-dc12da5a8906}" version="0.1" desktopVersion="3.7.1901" product="ArcGISPro">
+    <Name>PointPattern Pro</Name>
+    <Description>Análisis de patrones puntuales: intensidad, cuadrantes, vecino más cercano, Clark-Evans y densidad kernel.</Description>
     <Image>Images\AddinDesktop32.png</Image>
     <Author>jalvarez</Author>
-    <Company>Acme</Company>
-    <Date>27/11/2026 10:31:53</Date>
-    <Subject>Framework</Subject>
-    <!-- Note subject can be one or more of these topics:
-                    Content, Framework, Editing, Geodatabase, Geometry, Geoprocessing, Layouts, Map Authoring, Map Exploration -->
+    <Company>jalvarez</Company>
+    <Date>27/11/2026</Date>
+    <Subject>Geoprocessing</Subject>
   </AddInInfo>
 
   <modules>
-    <insertModule id="PointPattern_Pro_Module" className="Module1" autoLoad="false" caption="Module1">
-      <!-- uncomment to have the control hosted on a separate tab-->
+    <insertModule id="PointPattern_Pro_Module" className="Module1" autoLoad="false" caption="Patrones puntuales">
       <tabs>
-        <!--<tab id="PointPattern_Pro_Tab1" caption="New Tab">
-          <group refID="PointPattern_Pro_Group1"/>
-        </tab>-->
+        <tab id="PointPattern_Pro_Tab" caption="Patrones puntuales" keytip="PP">
+          <group refID="PointPattern_Pro_DataGroup"/>
+          <group refID="PointPattern_Pro_ExplorationGroup"/>
+        </tab>
       </tabs>
-              
+
       <groups>
-        <!-- comment this out if you have no controls on the Addin tab to avoid
-              an empty group-->
-        <group id="PointPattern_Pro_Group1" caption="Group 1" appearsOnAddInTab="true">
-          <!-- host controls within groups -->
+        <group id="PointPattern_Pro_DataGroup" caption="Datos" keytip="D">
+          <button refID="PointPattern_Pro_ShowAnalyzer" size="large"/>
+        </group>
+        <group id="PointPattern_Pro_ExplorationGroup" caption="Exploración" keytip="E">
+          <button refID="PointPattern_Pro_NearestNeighbour" size="large"/>
+          <button refID="PointPattern_Pro_Quadrats" size="large"/>
+          <button refID="PointPattern_Pro_Kernel" size="large"/>
         </group>
       </groups>
-      
+
       <controls>
-        <!-- add your controls here -->
-      </controls> 
-      
+        <button id="PointPattern_Pro_ShowAnalyzer" caption="Analizador de patrones" className="PointPattern_Pro.UI.ShowAnalyzerButton"
+                loadOnClick="true" keytip="A"
+                smallImage="GenericButtonBlue16" largeImage="GenericButtonBlue32">
+          <tooltip heading="Analizador de patrones">Abre el panel para elegir la capa de puntos y la ventana de estudio.<disabledText /></tooltip>
+        </button>
+        <button id="PointPattern_Pro_NearestNeighbour" caption="Vecino más cercano" className="PointPattern_Pro.UI.NearestNeighbourButton"
+                loadOnClick="true" keytip="V"
+                smallImage="GenericButtonGreen16" largeImage="GenericButtonGreen32">
+          <tooltip heading="Intensidad y vecino más cercano">Intensidad λ, distancias al vecino más cercano e índice de Clark-Evans con su test.<disabledText /></tooltip>
+        </button>
+        <button id="PointPattern_Pro_Quadrats" caption="Cuadrantes" className="PointPattern_Pro.UI.QuadratButton"
+                loadOnClick="true" keytip="C"
+                smallImage="GenericButtonOrange16" largeImage="GenericButtonOrange32">
+          <tooltip heading="Test de cuadrantes">Conteos por cuadrante, χ² de Pearson e índice de Morisita.<disabledText /></tooltip>
+        </button>
+        <button id="PointPattern_Pro_Kernel" caption="Densidad kernel" className="PointPattern_Pro.UI.KernelButton"
+                loadOnClick="true" keytip="K"
+                smallImage="GenericButtonPurple16" largeImage="GenericButtonPurple32">
+          <tooltip heading="Densidad kernel">Superficie de intensidad con corrección de borde, como ráster en el mapa.<disabledText /></tooltip>
+        </button>
+      </controls>
+
+      <dockPanes>
+        <dockPane id="PointPattern_Pro_AnalyzerDockpane" caption="Analizador de patrones"
+                  className="PointPattern_Pro.UI.AnalyzerDockpaneViewModel" dock="group" dockWith="esri_core_projectDockPane">
+          <content className="PointPattern_Pro.UI.AnalyzerDockpaneView"/>
+        </dockPane>
+      </dockPanes>
     </insertModule>
   </modules>
 </ArcGIS>

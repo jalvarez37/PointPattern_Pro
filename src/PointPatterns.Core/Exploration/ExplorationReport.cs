@@ -1,0 +1,108 @@
+using System.Globalization;
+using System.Text;
+using PointPatterns.Statistics;
+
+namespace PointPatterns.Exploration;
+
+/// <summary>Textos de resultados en español, para el panel del add-in o un informe.</summary>
+public static class ExplorationReport
+{
+    private static readonly CultureInfo Es = CultureInfo.GetCultureInfo("es-CO");
+
+    private static string N(double v, string fmt = "G6") => v.ToString(fmt, Es);
+
+    public static string PValue(double p) => p < 1e-4 ? "< 0,0001" : N(p, "0.0000");
+
+    public static string AlternativeText(Alternative a) => a switch
+    {
+        Alternative.Clustered => "agregación",
+        Alternative.Regular => "regularidad",
+        _ => "bilateral",
+    };
+
+    public static string Summary(PointPattern x, int discarded, int duplicates, string unit)
+    {
+        var w = x.Window;
+        var sb = new StringBuilder();
+        sb.AppendLine("DATOS");
+        sb.AppendLine($"  Puntos en la ventana: {x.Count}");
+        if (discarded > 0) sb.AppendLine($"  Puntos fuera de la ventana (descartados): {discarded}");
+        sb.AppendLine($"  Puntos duplicados: {duplicates}" + (duplicates > 0 ? "  (dan distancia 0 al vecino más cercano)" : ""));
+        sb.AppendLine($"  Ventana: {(w.IsRectangle ? "rectángulo" : $"polígono de {w.Rings.Count} anillo(s)")}");
+        sb.AppendLine($"  Área: {N(w.Area)} {unit}²   Perímetro: {N(w.Perimeter)} {unit}");
+        return sb.ToString();
+    }
+
+    public static string Intensity(IntensityResult r, string unit)
+    {
+        var (lo, hi) = r.ConfidenceInterval95;
+        var sb = new StringBuilder();
+        sb.AppendLine("INTENSIDAD");
+        sb.AppendLine($"  λ = n / |W| = {N(r.Intensity)} puntos por {unit}²");
+        sb.AppendLine($"  Error estándar: {N(r.StandardError)}   IC 95 %: [{N(lo)}; {N(hi)}]");
+        return sb.ToString();
+    }
+
+    public static string NearestNeighbour(double[] d, ClarkEvansResult ce, ClarkEvansResult? donnelly, string unit)
+    {
+        var sorted = d.OrderBy(v => v).ToArray();
+        double Q(double p) => sorted[(int)Math.Min(sorted.Length - 1, Math.Floor(p * (sorted.Length - 1)))];
+        var sb = new StringBuilder();
+        sb.AppendLine("VECINO MÁS CERCANO");
+        sb.AppendLine($"  Distancia media: {N(ce.MeanObserved)} {unit}   (esperada bajo CSR: {N(ce.MeanExpected)})");
+        sb.AppendLine($"  Mínima {N(sorted[0])}   mediana {N(Q(0.5))}   máxima {N(sorted[^1])}");
+        sb.AppendLine();
+        sb.AppendLine("ÍNDICE DE CLARK-EVANS (test Z asintótico)");
+        AppendCe(sb, "Sin corrección de borde", ce);
+        if (donnelly is not null) AppendCe(sb, "Corrección de Donnelly", donnelly);
+        var main = donnelly ?? ce;
+        sb.AppendLine($"  → {main.Interpretation()}");
+        if (donnelly is null)
+            sb.AppendLine("  Nota: sin corrección de borde el índice tiende a sobrestimar la regularidad cerca del borde.");
+        return sb.ToString();
+    }
+
+    private static void AppendCe(StringBuilder sb, string title, ClarkEvansResult r) =>
+        sb.AppendLine($"  {title}: R = {N(r.R, "0.0000")}   Z = {N(r.Z, "0.000")}   p ({AlternativeText(r.Alternative)}) = {PValue(r.PValue)}");
+
+    public static string Quadrats(QuadratTestResult r)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine($"TEST DE CUADRANTES ({r.Columns} × {r.Rows}, {r.Quadrats.Count} cuadrantes dentro de la ventana)");
+        sb.AppendLine($"  χ² de Pearson = {N(r.ChiSquared, "0.000")}   gl = {r.DegreesOfFreedom}   p ({AlternativeText(r.Alternative)}) = {PValue(r.PValue)}");
+        sb.AppendLine($"  Varianza/media = {N(r.VarianceMeanRatio, "0.000")}   Índice de Morisita = {N(r.MorisitaIndex, "0.000")}");
+        sb.AppendLine($"  → {r.Interpretation()}");
+        if (r.HasSmallExpectedCounts)
+            sb.AppendLine("  Aviso: hay conteos esperados menores que 5; la aproximación χ² puede ser imprecisa. Use menos cuadrantes.");
+        sb.AppendLine();
+        sb.AppendLine("  Fila Col  Observado  Esperado  Residuo");
+        foreach (var q in r.Quadrats.OrderByDescending(q => q.Row).ThenBy(q => q.Column))
+            sb.AppendLine($"  {q.Row + 1,4} {q.Column + 1,3} {q.Observed,10} {N(q.Expected, "0.00"),9} {N(q.PearsonResidual, "0.00"),8}");
+        return sb.ToString();
+    }
+
+    public static string Kernel(KernelOptions o, DensityGrid g, string unit, string? bandwidthNote)
+    {
+        double min = double.PositiveInfinity, max = double.NegativeInfinity;
+        foreach (var v in g.Values)
+        {
+            if (double.IsNaN(v)) continue;
+            min = Math.Min(min, v);
+            max = Math.Max(max, v);
+        }
+        var sb = new StringBuilder();
+        sb.AppendLine("DENSIDAD KERNEL");
+        string kernel = o.Kernel == KernelType.Gaussian ? "gaussiano" : $"cuártico (radio de soporte {N(o.Sigma * Math.Sqrt(8))} {unit})";
+        sb.AppendLine($"  Kernel {kernel}, σ = {N(o.Sigma)} {unit}" + (bandwidthNote is null ? "" : $" ({bandwidthNote})"));
+        string edge = o.Edge switch
+        {
+            EdgeCorrection.Uniform => "uniforme",
+            EdgeCorrection.Diggle => "de Diggle",
+            _ => "ninguna",
+        };
+        sb.AppendLine($"  Corrección de borde: {edge}");
+        sb.AppendLine($"  Grilla: {g.Columns} × {g.Rows} celdas de {N(g.CellWidth)} {unit}");
+        sb.AppendLine($"  λ(u) entre {N(min)} y {N(max)} puntos por {unit}²   (integral ≈ {N(g.Integral(), "0.0")} puntos)");
+        return sb.ToString();
+    }
+}
