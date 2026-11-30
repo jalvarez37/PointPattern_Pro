@@ -6,7 +6,7 @@
 /// ArcGIS (exterior horario, huecos antihorarios) o en spatstat (al revés).
 /// La pertenencia de un punto usa la regla par-impar, que no depende de la orientación.
 /// </summary>
-public sealed class Window
+public sealed partial class Window
 {
     private readonly Point2D[][] _rings;
     private readonly int _orientation;
