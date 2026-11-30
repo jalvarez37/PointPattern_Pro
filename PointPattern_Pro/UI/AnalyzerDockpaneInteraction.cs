@@ -299,6 +299,11 @@ namespace PointPattern_Pro.UI
                                  + (env == null ? "" : $"; envolvente {env.Options.Type} de {nsim} simulaciones, semilla {env.Options.Seed}")
                                  + (dclf == null ? "" : $"; DCLF p = {dclf.PValue.ToString("G4", inv)}, MAD p = {mad.PValue.ToString("G4", inv)}")
                                  + (path == null ? "" : $"; tabla {path}");
+                var exc = env == null ? Array.Empty<EnvelopeExcursion>() : InteractionReport.Excursions(env, kind);
+                var hints = InteractionReport.ModelingHints(f, correction, exc, dclf, mad);
+                if (hints.Count > 0)
+                    summary += "; sugerencias (orientativas): " + string.Join(", ", hints.Select(h =>
+                        h.Kind + (h.Distance is double d ? " ≈ " + d.ToString("G4", inv) : "")));
                 ActionLog.Info(HistoryInteraction + ": listo", summary);
                 await RecordRunAsync(HistoryInteraction, data, path);
             }

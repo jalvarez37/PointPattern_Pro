@@ -296,3 +296,46 @@ public class InteractionTests
         Tol.Close(2 * Math.PI - 2 * Math.Acos(0.5), w.InteriorAngle(new Point2D(0.1, 0.5), 0.2), 1e-12, "cerca del borde");
     }
 }
+
+/// <summary>Sugerencias orientativas para el modelamiento.</summary>
+public class ModelingHintTests
+{
+    private static PointPattern Pattern(string name) => SpatstatFixture.Load(name).ToPattern();
+
+    private static (SummaryFunction F, EnvelopeResult E) Run(string name, FunctionKind kind, EdgeCorrectionKind c)
+    {
+        var x = Pattern(name);
+        var fo = new SummaryFunctionOptions();
+        var f = SummaryFunctions.Compute(kind, x, fo);
+        return (f, Envelopes.Csr(x, f, c, fo, new EnvelopeOptions { Simulations = 99, Seed = 3 }));
+    }
+
+    [Fact]
+    public void Clustered_pattern_gets_a_cluster_scale()
+    {
+        var (f, e) = Run("redwood", FunctionKind.L, EdgeCorrectionKind.Isotropic);
+        var hints = InteractionReport.ModelingHints(f, EdgeCorrectionKind.Isotropic, InteractionReport.Excursions(e, f.Kind), Envelopes.Dclf(e), null);
+        var h = Assert.Single(hints, x => x.Kind == "EscalaCumulos");
+        Assert.InRange(h.Distance!.Value, 0.03, 0.25);
+        Assert.Contains("ADVERTENCIA", InteractionReport.Describe(f, EdgeCorrectionKind.Isotropic, "m", e, Envelopes.Dclf(e)));
+    }
+
+    [Fact]
+    public void Regular_pattern_gets_an_inhibition_distance()
+    {
+        var (f, e) = Run("cells", FunctionKind.Pcf, EdgeCorrectionKind.Isotropic);
+        var hints = InteractionReport.ModelingHints(f, EdgeCorrectionKind.Isotropic, InteractionReport.Excursions(e, f.Kind), Envelopes.Dclf(e), null);
+        var h = Assert.Single(hints, x => x.Kind == "RadioInhibicion");
+        Assert.InRange(h.Distance!.Value, 0.06, 0.15); // cells: distancia mínima entre células ≈ 0,08
+    }
+
+    [Fact]
+    public void Csr_pattern_gets_no_hints()
+    {
+        var (f, e) = Run("japanesepines", FunctionKind.L, EdgeCorrectionKind.Isotropic);
+        var d = Envelopes.Dclf(e);
+        Assert.True(d.PValue > 0.05);
+        var exc = InteractionReport.Excursions(e, f.Kind);
+        if (exc.Count == 0) Assert.Empty(InteractionReport.ModelingHints(f, EdgeCorrectionKind.Isotropic, exc, d, null));
+    }
+}

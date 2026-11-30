@@ -134,7 +134,157 @@ public static class InteractionReport
         }
 
         sb.AppendLine("  → " + Conclusion(f, y, envelope, exc, dclf, mad, unit, alpha));
+
+        var hints = ModelingHints(f, correction, exc, dclf, mad, alpha);
+        sb.AppendLine();
+        sb.AppendLine("SUGERENCIAS PARA EL MODELAMIENTO (orientativas)");
+        if (hints.Count == 0)
+        {
+            sb.AppendLine(envelope is null
+                ? "  Active las envolventes: las sugerencias solo se dan cuando hay evidencia de agregación o regularidad."
+                : "  Sin evidencia de interacción: el punto de partida es un proceso de Poisson (homogéneo, o inhomogéneo si la densidad kernel varía mucho).");
+        }
+        foreach (var hint in hints) AppendWrapped(sb, hint.Text(unit), "  • ", "    ");
+        sb.AppendLine("  ADVERTENCIA: son pistas exploratorias leídas de la curva, no estimaciones. Dependen del r máximo, de la");
+        sb.AppendLine("  corrección de borde y de la ventana, y una intensidad que varía en el espacio (inhomogeneidad) también");
+        sb.AppendLine("  produce curvas de «agregación». Los parámetros de cada modelo se estiman al ajustarlo en la fase de modelos.");
         return sb.ToString();
+    }
+
+    /// <summary>Una pista para el modelamiento, con la distancia que la sustenta.</summary>
+    public sealed record ModelingHint(string Kind, double? Distance, string Message)
+    {
+        public string Text(string unit) => Distance is double d
+            ? Message.Replace("{d}", N(d) + " " + unit)
+            : Message;
+    }
+
+    /// <summary>
+    /// Pistas exploratorias para elegir modelo y valores iniciales: la escala de los cúmulos (máximo de L(r) − r,
+    /// o donde g(r) vuelve a 1) para Thomas o Matérn, y la distancia de inhibición (fin del tramo bajo la
+    /// envolvente, o donde g(r) llega a 1) para el radio de Strauss. Solo se dan si hay evidencia: la observada
+    /// sale de la envolvente o un test global rechaza CSR.
+    /// </summary>
+    public static IReadOnlyList<ModelingHint> ModelingHints(SummaryFunction f, EdgeCorrectionKind correction,
+                                                            IReadOnlyList<EnvelopeExcursion> exc,
+                                                            GlobalTestResult? dclf, GlobalTestResult? mad, double alpha = 0.05)
+    {
+        var hints = new List<ModelingHint>();
+        bool testReject = (dclf?.PValue ?? 1) <= alpha || (mad?.PValue ?? 1) <= alpha;
+        if (exc.Count == 0 && !testReject) return hints;
+
+        var y = f[correction];
+        var r = f.R;
+        bool clustering = exc.Any(x => x.Clustering);
+        bool regularity = exc.Any(x => !x.Clustering);
+        if (exc.Count == 0)
+        {
+            // test significativo sin tramos fuera de la envolvente: dirección por el signo medio de la desviación
+            double s = 0;
+            for (int k = 1; k < y.Length; k++) if (double.IsFinite(y[k] - f.Theo[k])) s += y[k] - f.Theo[k];
+            bool higher = s > 0;
+            clustering = higher == SummaryFunction.HigherMeansClustering(f.Kind);
+            regularity = !clustering;
+        }
+
+        // L(r) − r (o √(K/π) − r) para K y L
+        double[]? lMinusR = f.Kind switch
+        {
+            FunctionKind.L => y.Select((v, k) => v - r[k]).ToArray(),
+            FunctionKind.K => y.Select((v, k) => Math.Sqrt(v / Math.PI) - r[k]).ToArray(),
+            _ => null,
+        };
+
+        if (clustering)
+        {
+            if (lMinusR != null)
+            {
+                int k = ArgMax(lMinusR, 1);
+                if (k > 0)
+                    hints.Add(new ModelingHint("EscalaCumulos", r[k],
+                        "Agregación: L(r) − r alcanza su máximo cerca de {d}. Es una escala aproximada de los cúmulos (suele ser del orden " +
+                        "del diámetro de un cúmulo). Modelos candidatos: Cox de Thomas o de Matérn; use esa distancia como referencia para el tamaño de los cúmulos."));
+            }
+            else if (f.Kind == FunctionKind.Pcf)
+            {
+                int peak = ArgMax(y, 1);
+                int back = -1;
+                for (int k = Math.Max(peak, 1); k < y.Length; k++)
+                    if (double.IsFinite(y[k]) && y[k] <= 1) { back = k; break; }
+                if (back > 0)
+                    hints.Add(new ModelingHint("RadioCumulos", r[back],
+                        "Agregación: g(r) vuelve a 1 cerca de {d}; más allá los pares se comportan como bajo CSR. Es una pista del alcance de los cúmulos " +
+                        "(en un Matérn, del orden de su diámetro). Modelos candidatos: Cox de Thomas o de Matérn."));
+                else
+                    hints.Add(new ModelingHint("RadioCumulos", null,
+                        "Agregación: g(r) sigue por encima de 1 en todo el rango; amplíe r máximo para ver dónde vuelve a 1. Modelos candidatos: Cox de Thomas o de Matérn."));
+            }
+            else
+            {
+                hints.Add(new ModelingHint("Cumulos", null,
+                    $"Agregación según {Symbol(f.Kind)}. Modelos candidatos: Cox de Thomas o de Matérn. Para una escala de los cúmulos, calcule L o g."));
+            }
+        }
+
+        if (regularity)
+        {
+            var first = exc.Where(x => !x.Clustering).OrderBy(x => x.From).FirstOrDefault();
+            if (f.Kind == FunctionKind.Pcf)
+            {
+                int up = -1;
+                for (int k = 1; k < y.Length; k++)
+                    if (double.IsFinite(y[k]) && y[k] >= 1) { up = k; break; }
+                if (up > 0)
+                    hints.Add(new ModelingHint("RadioInhibicion", r[up],
+                        "Regularidad: g(r) está por debajo de 1 hasta cerca de {d}: a menos distancia casi no hay pares. Es una pista del radio de " +
+                        "interacción R de un modelo de Gibbs de Strauss."));
+            }
+            else if (first != null && f.Kind is FunctionKind.K or FunctionKind.L)
+            {
+                hints.Add(new ModelingHint("RadioInhibicion", first.To,
+                    "Regularidad: la curva queda bajo la envolvente hasta cerca de {d}. Es una pista del radio de interacción R de un modelo de Gibbs " +
+                    "de Strauss (en la fase de modelos se elige R por perfil de pseudoverosimilitud)."));
+            }
+            else
+            {
+                hints.Add(new ModelingHint("Inhibicion", null,
+                    $"Regularidad según {Symbol(f.Kind)}. Modelo candidato: Gibbs de Strauss. Para una distancia de inhibición, calcule L o g."));
+            }
+            if (f.Kind == FunctionKind.G)
+            {
+                int k0 = Array.FindIndex(y, v => double.IsFinite(v) && v > 0);
+                if (k0 > 0)
+                    hints.Add(new ModelingHint("NucleoDuro", r[k0],
+                        "Ningún par de puntos está a menos de {d} (G vale 0 hasta ahí): si esa distancia mínima es física (p. ej. el tamaño de un " +
+                        "individuo), sugiere un núcleo duro (hard core)."));
+            }
+        }
+        return hints;
+    }
+
+    /// <summary>Parte un texto largo en líneas de unos 110 caracteres (el cuadro de resultados no ajusta líneas).</summary>
+    private static void AppendWrapped(StringBuilder sb, string text, string first, string rest, int width = 110)
+    {
+        var line = new StringBuilder(first);
+        foreach (var word in text.Split(' '))
+        {
+            if (line.Length + word.Length + 1 > width && line.Length > first.Length)
+            {
+                sb.AppendLine(line.ToString().TrimEnd());
+                line.Clear().Append(rest);
+            }
+            line.Append(word).Append(' ');
+        }
+        sb.AppendLine(line.ToString().TrimEnd());
+    }
+
+    private static int ArgMax(double[] v, int from)
+    {
+        int best = -1;
+        double m = double.NegativeInfinity;
+        for (int k = from; k < v.Length; k++)
+            if (double.IsFinite(v[k]) && v[k] > m) { m = v[k]; best = k; }
+        return best;
     }
 
     private static string TheoText(FunctionKind k) => k switch
