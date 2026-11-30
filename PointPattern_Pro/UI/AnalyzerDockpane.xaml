@@ -129,6 +129,9 @@
         <DockPanel Grid.Row="2" Margin="0,10,0,4">
             <ProgressBar DockPanel.Dock="Right" Width="60" Height="8" IsIndeterminate="True"
                          Visibility="{Binding IsRunning, Converter={StaticResource BoolToVis}}"/>
+            <Button DockPanel.Dock="Right" Margin="6,0,0,0" Padding="6,0" Content="Registro"
+                    ToolTip="Abre PointPattern_Pro.log (carpeta del proyecto) con todas las acciones del add-in. El historial de resultados está en la tabla PP_Historial de la geodatabase del proyecto."
+                    Command="{Binding OpenLogCommand}"/>
             <TextBlock Text="{Binding Status}" TextWrapping="Wrap"/>
         </DockPanel>
 

@@ -1,4 +1,5 @@
-﻿using ArcGIS.Desktop.Framework;
+﻿using ArcGIS.Desktop.Core;
+using ArcGIS.Desktop.Framework;
 using ArcGIS.Desktop.Framework.Contracts;
 using ArcGIS.Desktop.Framework.Threading.Tasks;
 using ArcGIS.Desktop.Mapping;
@@ -58,7 +59,7 @@ namespace PointPattern_Pro.UI
     }
 
     /// <summary>Dockpane «Analizador de patrones»: datos de entrada y análisis exploratorio (fase 1).</summary>
-    internal class AnalyzerDockpaneViewModel : DockPane
+    internal partial class AnalyzerDockpaneViewModel : DockPane
     {
         private const string DockPaneId = "PointPattern_Pro_AnalyzerDockpane";
 
@@ -104,10 +105,10 @@ namespace PointPattern_Pro.UI
             _edgeCorrection = EdgeCorrections[0];
 
             RefreshLayersCommand = new RelayCommand(RefreshLayers, () => true);
-            ValidateCommand = new RelayCommand(async () => await RunAsync(AnalyzeData), CanRun);
+            ValidateCommand = new RelayCommand(async () => await RunAsync(AnalyzeData, HistoryValidate), CanRun);
             NearestNeighbourCommand = new RelayCommand(async () => await RunNearestNeighbourAsync(), CanRun);
             QuadratCommand = new RelayCommand(async () => await RunQuadratsAsync(), CanRun);
-            SuggestGridCommand = new RelayCommand(async () => await RunAsync(SuggestGrid), CanRun);
+            SuggestGridCommand = new RelayCommand(async () => await RunAsync(SuggestGrid, HistoryGrid), CanRun);
             KernelCommand = new RelayCommand(async () => await RunKernelAsync(), CanRun);
 
             ActiveMapViewChangedEvent.Subscribe(_ => RefreshLayersOnUi());
@@ -126,6 +127,8 @@ namespace PointPattern_Pro.UI
         protected override Task InitializeAsync()
         {
             RefreshLayers();
+            HookSettings();
+            ActionLog.Info("Panel abierto", Project.Current?.URI);
             return base.InitializeAsync();
         }
 
@@ -161,7 +164,7 @@ namespace PointPattern_Pro.UI
 
         private async Task RefreshPopulationFieldsAsync(FeatureLayer layer)
         {
-            string previous = _populationField;
+            string previous = _pendingPopulation ?? _populationField;
             List<string> fields;
             try
             {
@@ -175,6 +178,7 @@ namespace PointPattern_Pro.UI
             PopulationFields.Add(NoPopulation);
             foreach (var f in fields) PopulationFields.Add(f);
             PopulationField = PopulationFields.Contains(previous) ? previous : NoPopulation;
+            if (_pendingPopulation != null && PopulationField == _pendingPopulation) _pendingPopulation = null;
         }
 
         private LayerItem _windowLayer;
@@ -249,8 +253,10 @@ namespace PointPattern_Pro.UI
         {
             var map = MapView.Active?.Map;
             var layers = map?.GetLayersAsFlattenedList().OfType<FeatureLayer>().ToList() ?? new List<FeatureLayer>();
-            string prevPoint = PointLayer?.Layer?.URI, prevWindow = WindowLayer?.Layer?.URI;
-            var prevMethod = WindowLayer?.Layer == null ? WindowLayer?.Method : null;
+            // Las capas guardadas en el proyecto tienen prioridad hasta que aparecen en el mapa.
+            string prevPoint = _pendingPointUri ?? PointLayer?.Layer?.URI;
+            string prevWindow = _pendingWindowUri ?? WindowLayer?.Layer?.URI;
+            var prevMethod = _pendingWindowMethod ?? (WindowLayer?.Layer == null ? WindowLayer?.Method : null);
 
             PointLayers.Clear();
             foreach (var l in layers.Where(l => l.ShapeType == ArcGIS.Core.CIM.esriGeometryType.esriGeometryPoint
@@ -269,6 +275,9 @@ namespace PointPattern_Pro.UI
             WindowLayer = WindowLayers.FirstOrDefault(i => i.Layer != null && i.Layer.URI == prevWindow)
                           ?? WindowLayers.FirstOrDefault(i => i.Layer == null && i.Method == prevMethod)
                           ?? WindowLayers[0];
+            if (_pendingPointUri != null && PointLayer?.Layer?.URI == _pendingPointUri) _pendingPointUri = null;
+            if (_pendingWindowUri != null && WindowLayer?.Layer?.URI == _pendingWindowUri) _pendingWindowUri = null;
+            if (_pendingWindowMethod != null && WindowLayer?.Layer == null && WindowLayer?.Method == _pendingWindowMethod) _pendingWindowMethod = null;
         }
 
         #endregion
@@ -407,6 +416,11 @@ namespace PointPattern_Pro.UI
         public ICommand QuadratCommand { get; }
         public ICommand SuggestGridCommand { get; }
         public ICommand KernelCommand { get; }
+        public ICommand OpenLogCommand { get; } = new RelayCommand(() =>
+        {
+            try { ActionLog.Open(); }
+            catch (Exception ex) { ArcGIS.Desktop.Framework.Dialogs.MessageBox.Show("No se pudo abrir el registro: " + ex.Message); }
+        }, () => true);
 
         private bool CanRun() => !IsRunning && PointLayer?.Layer != null;
 
@@ -440,20 +454,24 @@ namespace PointPattern_Pro.UI
             return data;
         }
 
-        private async Task RunAsync(Func<LoadedPattern, string> analysis)
+        private async Task RunAsync(Func<LoadedPattern, string> analysis, string name)
         {
             if (IsRunning) return;
             IsRunning = true;
             try
             {
+                ActionLog.Info(name + ": inicio", DescribeParameters(name));
                 var data = await LoadAsync();
                 Status = "Calculando…";
                 string text = await Task.Run(() => analysis(data));
                 Results = Header(data) + text;
                 Status = "Listo.";
+                ActionLog.Info(name + ": listo", $"{data.PointLayerName}, {data.Pattern.Count} puntos, ventana {data.WindowDescription}");
+                await RecordRunAsync(name, data);
             }
             catch (Exception ex)
             {
+                ActionLog.Error(name, ex);
                 Status = "No se pudo completar el análisis.";
                 Results = "Error: " + ex.Message;
             }
@@ -489,6 +507,7 @@ namespace PointPattern_Pro.UI
             IsRunning = true;
             try
             {
+                string nnPath = null; ActionLog.Info(HistoryNearestNeighbour + ": inicio", DescribeParameters(HistoryNearestNeighbour));
                 var alt = SelectedAlternative.Value;
                 bool draw = DrawNearestNeighbourLines;
                 var pointLayer = PointLayer?.Layer;
@@ -509,14 +528,17 @@ namespace PointPattern_Pro.UI
                 if (draw)
                 {
                     Status = "Dibujando las líneas al vecino más cercano…";
-                    string path = await NearestNeighbourLayerWriter.WriteAndAddAsync(data, nn, nnd, pointLayer);
-                    text += Environment.NewLine + $"  Capa de líneas al vecino más cercano: {path}" + Environment.NewLine;
+                    nnPath = await NearestNeighbourLayerWriter.WriteAndAddAsync(data, nn, nnd, pointLayer);
+                    text += Environment.NewLine + $"  Capa de líneas al vecino más cercano: {nnPath}" + Environment.NewLine;
                 }
                 Results = Header(data) + text;
                 Status = draw ? "Listo. Las líneas se agregaron al mapa (reemplazan las anteriores)." : "Listo.";
+                ActionLog.Info(HistoryNearestNeighbour + ": listo", $"{data.PointLayerName}, {data.Pattern.Count} puntos" + (nnPath == null ? "" : $"; capa {nnPath}"));
+                await RecordRunAsync(HistoryNearestNeighbour, data, nnPath);
             }
             catch (Exception ex)
             {
+                ActionLog.Error(HistoryNearestNeighbour, ex);
                 Status = "No se pudo completar el análisis.";
                 Results = "Error: " + ex.Message;
             }
@@ -544,6 +566,7 @@ namespace PointPattern_Pro.UI
             IsRunning = true;
             try
             {
+                ActionLog.Info(HistoryQuadrats + ": inicio", DescribeParameters(HistoryQuadrats));
                 var shape = QuadratShapeChoice.Value;
                 int nx = ParseInt(QuadratColumns, "columnas");
                 int ny = shape == QuadratShape.Square ? ParseInt(QuadratRows, "filas") : 0;
@@ -560,9 +583,12 @@ namespace PointPattern_Pro.UI
                 Results = Header(data) + ExplorationReport.Quadrats(r)
                           + Environment.NewLine + $"  Capa de cuadrantes: {path}" + Environment.NewLine;
                 Status = "Listo. La capa de cuadrantes se agregó al mapa (reemplaza la anterior).";
+                ActionLog.Info(HistoryQuadrats + ": listo", $"{r.Quadrats.Count} cuadrantes, χ² = {r.ChiSquared.ToString("G6", CultureInfo.InvariantCulture)}, p = {r.PValue.ToString("G4", CultureInfo.InvariantCulture)}; capa {path}");
+                await RecordRunAsync(HistoryQuadrats, data, path);
             }
             catch (Exception ex)
             {
+                ActionLog.Error(HistoryQuadrats, ex);
                 Status = "No se pudo completar el análisis.";
                 Results = "Error: " + ex.Message;
             }
@@ -578,6 +604,7 @@ namespace PointPattern_Pro.UI
             IsRunning = true;
             try
             {
+                ActionLog.Info(HistoryKernel + ": inicio", DescribeParameters(HistoryKernel));
                 var data = await LoadAsync(usePopulation: true);
                 var x = data.Pattern;
                 var kernel = Kernel.Value;
@@ -639,9 +666,12 @@ namespace PointPattern_Pro.UI
                           + $"  Ráster: {path}" + Environment.NewLine;
                 if (manualSigma == null) Sigma = options.Sigma.ToString("G6", CultureInfo.CurrentCulture);
                 Status = "Listo. La superficie se agregó al mapa.";
+                ActionLog.Info(HistoryKernel + ": listo", $"σ = {options.Sigma.ToString("G6", CultureInfo.InvariantCulture)}, {grid.Columns} × {grid.Rows} celdas; ráster {path}");
+                await RecordRunAsync(HistoryKernel, data, path);
             }
             catch (Exception ex)
             {
+                ActionLog.Error(HistoryKernel, ex);
                 Status = "No se pudo completar el análisis.";
                 Results = "Error: " + ex.Message;
             }

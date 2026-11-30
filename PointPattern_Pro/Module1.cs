@@ -1,23 +1,8 @@
-﻿using ArcGIS.Core.CIM;
-using ArcGIS.Core.Data;
-using ArcGIS.Core.Geometry;
-using ArcGIS.Desktop.Catalog;
-using ArcGIS.Desktop.Core;
-using ArcGIS.Desktop.Editing;
-using ArcGIS.Desktop.Extensions;
-using ArcGIS.Desktop.Framework;
+﻿using ArcGIS.Desktop.Framework;
 using ArcGIS.Desktop.Framework.Contracts;
-using ArcGIS.Desktop.Framework.Dialogs;
-using ArcGIS.Desktop.Framework.Threading.Tasks;
-using ArcGIS.Desktop.KnowledgeGraph;
-using ArcGIS.Desktop.Layouts;
-using ArcGIS.Desktop.Mapping;
-using System;
+using PointPattern_Pro.UI;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
 using System.Threading.Tasks;
-using System.Windows.Input;
 
 namespace PointPattern_Pro
 {
@@ -25,22 +10,44 @@ namespace PointPattern_Pro
     {
         private static Module1 _this = null;
 
-        /// <summary>
-        /// Retrieve the singleton instance to this module here
-        /// </summary>
+        /// <summary>Instancia única del módulo.</summary>
         public static Module1 Current => _this ??= (Module1)FrameworkApplication.FindModule("PointPattern_Pro_Module");
 
-        #region Overrides
         /// <summary>
-        /// Called by Framework when ArcGIS Pro is closing
+        /// Estado del analizador guardado en el proyecto (.aprx): capas, ventana, parámetros de cada pestaña y
+        /// último informe. Se lee al abrir el proyecto y se escribe al guardarlo.
         /// </summary>
-        /// <returns>False to prevent Pro from closing, otherwise True</returns>
-        protected override bool CanUnload()
+        internal Dictionary<string, string> PanelSettings { get; private set; } = new();
+
+        protected override Task OnReadSettingsAsync(ModuleSettingsReader settings)
         {
-            return true;
+            var values = new Dictionary<string, string>();
+            if (settings != null)
+                foreach (string key in AnalyzerDockpaneViewModel.SettingKeys)
+                    if (settings.Get(key) is string v) values[key] = v;
+            PanelSettings = values;
+            Data.ActionLog.Info("Proyecto abierto", values.Count > 0 ? $"se restauraron {values.Count} ajustes del analizador" : "sin ajustes guardados del analizador");
+            // Si el panel ya está abierto (cambio de proyecto), se restaura de inmediato.
+            var pane = AnalyzerDockpaneViewModel.Current;
+            if (pane != null)
+            {
+                var dispatcher = System.Windows.Application.Current?.Dispatcher;
+                if (dispatcher == null || dispatcher.CheckAccess()) pane.ApplySettings(values);
+                else dispatcher.BeginInvoke(new System.Action(() => pane.ApplySettings(values)));
+            }
+            return Task.CompletedTask;
         }
 
-        #endregion Overrides
+        protected override Task OnWriteSettingsAsync(ModuleSettingsWriter settings)
+        {
+            var pane = AnalyzerDockpaneViewModel.Current;
+            if (pane != null) PanelSettings = pane.CollectSettings();
+            foreach (var kv in PanelSettings)
+                if (kv.Value != null) settings.Add(kv.Key, kv.Value);
+            Data.ActionLog.Info("Proyecto guardado", "ajustes y último informe del analizador guardados en el proyecto");
+            return Task.CompletedTask;
+        }
 
+        protected override bool CanUnload() => true;
     }
 }

@@ -1,4 +1,4 @@
-using ArcGIS.Core.CIM;
+﻿using ArcGIS.Core.CIM;
 using ArcGIS.Core.Data;
 using ArcGIS.Core.Data.DDL;
 using ArcGIS.Core.Geometry;
@@ -43,6 +43,7 @@ namespace PointPattern_Pro.Data
             var existing = gdb.GetDefinitions<FeatureClassDefinition>()
                 .FirstOrDefault(d => string.Equals(d.GetName(), name, StringComparison.OrdinalIgnoreCase));
             if (existing != null) schema.Delete(new FeatureClassDescription(existing));
+            ActionLog.Info(existing != null ? "Capa reemplazada" : "Capa creada", output);
             schema.Create(new FeatureClassDescription(name, fields, new ShapeDescription(geometryType, sr)));
             if (!schema.Build())
                 throw new InvalidOperationException(
