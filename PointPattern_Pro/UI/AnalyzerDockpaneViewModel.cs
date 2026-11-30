@@ -82,8 +82,8 @@ namespace PointPattern_Pro.UI
             };
             BandwidthMethods = new[]
             {
-                new Choice<BandwidthMethod>(BandwidthMethod.Scott, "Regla de Scott"),
                 new Choice<BandwidthMethod>(BandwidthMethod.SilvermanArcGis, "Regla de Silverman (como Kernel Density de ArcGIS)"),
+                new Choice<BandwidthMethod>(BandwidthMethod.Scott, "Regla de Scott"),
                 new Choice<BandwidthMethod>(BandwidthMethod.LikelihoodCrossValidation, "Validación cruzada (verosimilitud)"),
                 new Choice<BandwidthMethod>(BandwidthMethod.Manual, "Manual"),
             };
