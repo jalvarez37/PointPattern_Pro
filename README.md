@@ -30,6 +30,28 @@ triángulo por arista con vértice en el punto, y la masa del kernel en cada tri
 polares. spatstat usa en cambio una convolución FFT sobre una máscara de píxeles, que se aleja varios puntos
 porcentuales del valor real (más del 10 % con σ del orden del tamaño de la ventana).
 
+## Fase 2: interacción
+
+Pestaña **Interacción** del analizador y grupo «Interacción» del ribbon («Funciones resumen» y «Envolventes y tests»).
+
+- **Funciones resumen**: K de Ripley y L de Besag (correcciones isotrópica de Ripley, traslación, borde y
+  ninguna), correlación de pares g(r) (kernel de Epanechnikov con ancho de Stoyan, suma exacta), G y F
+  (Kaplan-Meier, borde reducido y sin corrección) y J = (1 − G)/(1 − F). La malla de r y el r máximo por
+  defecto son los de spatstat.
+- **Envolventes Monte Carlo** bajo CSR (Poisson con la intensidad observada o n fijo), puntuales o globales,
+  calculadas en paralelo con semilla explícita: la semilla queda en el informe, en el registro y en PP_Historial.
+- **Tests globales DCLF y MAD** sobre las mismas simulaciones, bilaterales o hacia agregación o regularidad.
+- **Gráfico** en el panel (observada, teórica y envolvente sombreada; L se muestra como L(r) − r) que se puede
+  guardar como PNG, y **tabla** PP_Funcion_K/L/g/G/F/J en la geodatabase del proyecto, agregada al mapa y
+  reemplazada al recalcular la misma función.
+- Interpretación en lenguaje simple: por ejemplo «Se rechaza CSR: agregación significativa entre 0,045 y 0,25 m
+  (DCLF, p = 0,005)».
+
+El motor está en `src/PointPatterns.Core/Interaction`. Las funciones de pares aceptan dos conjuntos de puntos
+(para las funciones cruzadas de los patrones marcados) y las envolventes reciben el simulador y la estadística
+como funciones (para etiquetado aleatorio y modelos ajustados). Los resultados son registros serializables a JSON,
+pensados para la caja de herramientas de geoprocesamiento.
+
 ## Validación
 
 Cada método se compara con spatstat 3.4 sobre `cells` (regular), `redwood` (agregado), `japanesepines` (CSR)
@@ -45,7 +67,15 @@ Para regenerar las referencias (requiere R con los paquetes `spatstat` y `jsonli
 
 ```powershell
 Rscript tools/R/generate_fixtures.R
+Rscript tools/R/generate_interaction_fixtures.R
 ```
+
+En la fase 2, K, L, G, J, las envolventes y los tests DCLF y MAD coinciden con spatstat 3.5 a 1e-6 (los tests
+con los mismos patrones simulados que usa R). Tres referencias se calculan de forma exacta en R porque las
+funciones por defecto de spatstat aproximan: la traslación en ventanas poligonales (spatstat usa una máscara de
+píxeles), g(r) (spatstat suaviza con FFT; aquí `fast = FALSE`) y F (spatstat mide la distancia de cada píxel con
+una transformada de distancia que se aleja hasta medio píxel). Una prueba de calibración comprueba que el test DCLF
+rechaza CSR en 3,6–6,4 % de 1000 patrones CSR al 5 %.
 
 spatstat (GPL) solo se usa para producir valores de referencia; su código no se porta ni se distribuye.
 

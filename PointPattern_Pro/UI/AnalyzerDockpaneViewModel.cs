@@ -25,6 +25,7 @@ namespace PointPattern_Pro.UI
         NearestNeighbour = 0,
         Quadrats = 1,
         Kernel = 2,
+        Interaction = 3,
     }
 
     /// <summary>Una capa, o un método de geometría envolvente para la ventana, en una lista desplegable.</summary>
@@ -58,7 +59,7 @@ namespace PointPattern_Pro.UI
         Manual,
     }
 
-    /// <summary>Dockpane «Analizador de patrones»: datos de entrada y análisis exploratorio (fase 1).</summary>
+    /// <summary>Dockpane «Analizador de patrones»: datos de entrada, exploración (fase 1) e interacción (fase 2).</summary>
     internal partial class AnalyzerDockpaneViewModel : DockPane
     {
         private const string DockPaneId = "PointPattern_Pro_AnalyzerDockpane";
@@ -110,6 +111,7 @@ namespace PointPattern_Pro.UI
             QuadratCommand = new RelayCommand(async () => await RunQuadratsAsync(), CanRun);
             SuggestGridCommand = new RelayCommand(async () => await RunAsync(SuggestGrid, HistoryGrid), CanRun);
             KernelCommand = new RelayCommand(async () => await RunKernelAsync(), CanRun);
+            RefreshInteractionCorrections();
 
             ActiveMapViewChangedEvent.Subscribe(_ => RefreshLayersOnUi());
             LayersAddedEvent.Subscribe(_ => RefreshLayersOnUi());

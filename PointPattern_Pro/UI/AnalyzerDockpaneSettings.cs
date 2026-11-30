@@ -1,4 +1,4 @@
-using ArcGIS.Desktop.Core;
+﻿using ArcGIS.Desktop.Core;
 using ArcGIS.Desktop.Framework;
 using PointPattern_Pro.Data;
 using PointPatterns.Exploration;
@@ -28,6 +28,9 @@ namespace PointPattern_Pro.UI
             "Alternative", "DrawNearestNeighbourLines",
             "QuadratShape", "QuadratRule", "QuadratColumns", "QuadratRows",
             "PopulationField", "Kernel", "BandwidthMethod", "Sigma", "EdgeCorrection", "CellSize",
+            "InteractionFunction", "InteractionCorrection", "InteractionRMax", "Stoyan", "ShowLMinusR",
+            "UseEnvelope", "EnvelopeSimulations", "EnvelopeType", "EnvelopeFixedCount", "EnvelopeSeed",
+            "UseGlobalTests", "InteractionAlternative", "SaveFunctionTable", "Plot",
             "Status", "Results",
         };
 
@@ -39,6 +42,9 @@ namespace PointPattern_Pro.UI
             nameof(QuadratShapeChoice), nameof(QuadratRule), nameof(QuadratColumns), nameof(QuadratRows),
             nameof(PopulationField), nameof(Kernel), nameof(BandwidthMethodChoice), nameof(Sigma),
             nameof(EdgeCorrectionChoice), nameof(CellSize), nameof(Results),
+            nameof(InteractionFunction), nameof(InteractionCorrection), nameof(InteractionRMax), nameof(Stoyan), nameof(ShowLMinusR),
+            nameof(UseEnvelope), nameof(EnvelopeSimulations), nameof(EnvelopeTypeChoice), nameof(EnvelopeFixedCount), nameof(EnvelopeSeed),
+            nameof(UseGlobalTests), nameof(InteractionAlternative), nameof(SaveFunctionTable), nameof(Plot),
         };
 
         // Capas y campo guardados que todavía no se encontraron (el mapa puede no estar activo al abrir el proyecto).
@@ -84,6 +90,20 @@ namespace PointPattern_Pro.UI
                 ["Sigma"] = Sigma,
                 ["EdgeCorrection"] = EdgeCorrectionChoice?.Value.ToString(),
                 ["CellSize"] = CellSize,
+                ["InteractionFunction"] = InteractionFunction.Value.ToString(),
+                ["InteractionCorrection"] = InteractionCorrection?.Value.ToString(),
+                ["InteractionRMax"] = InteractionRMax,
+                ["Stoyan"] = Stoyan,
+                ["ShowLMinusR"] = ShowLMinusR.ToString(inv),
+                ["UseEnvelope"] = UseEnvelope.ToString(inv),
+                ["EnvelopeSimulations"] = EnvelopeSimulations,
+                ["EnvelopeType"] = EnvelopeTypeChoice.Value.ToString(),
+                ["EnvelopeFixedCount"] = EnvelopeFixedCount.ToString(inv),
+                ["EnvelopeSeed"] = EnvelopeSeed,
+                ["UseGlobalTests"] = UseGlobalTests.ToString(inv),
+                ["InteractionAlternative"] = InteractionAlternative.Value.ToString(),
+                ["SaveFunctionTable"] = SaveFunctionTable.ToString(inv),
+                ["Plot"] = SerializePlot(),
                 ["Status"] = Status,
                 ["Results"] = Results,
             };
@@ -123,6 +143,23 @@ namespace PointPattern_Pro.UI
                 if (Get("Sigma") is string sg) Sigma = sg;
                 if (Get("CellSize") is string cs) CellSize = cs;
                 if (Get("Results") is string res) Results = res;
+
+                // Interacción
+                if (Bool("ShowLMinusR") is bool lr) ShowLMinusR = lr;
+                if (Bool("UseEnvelope") is bool ue) UseEnvelope = ue;
+                if (Bool("EnvelopeFixedCount") is bool fc) EnvelopeFixedCount = fc;
+                if (Bool("UseGlobalTests") is bool gt) UseGlobalTests = gt;
+                if (Bool("SaveFunctionTable") is bool sft) SaveFunctionTable = sft;
+                InteractionAlternative = Pick(Alternatives, "InteractionAlternative", InteractionAlternative);
+                EnvelopeTypeChoice = Pick(EnvelopeTypes, "EnvelopeType", EnvelopeTypeChoice);
+                if (Enum.TryParse(Get("InteractionCorrection"), out PointPatterns.Interaction.EdgeCorrectionKind ic)) _pendingCorrection = ic;
+                InteractionFunction = Pick(InteractionFunctions, "InteractionFunction", InteractionFunction);
+                if (_pendingCorrection != null) RefreshInteractionCorrections();
+                if (Get("InteractionRMax") is string irm) InteractionRMax = irm;
+                if (Get("Stoyan") is string sto && !string.IsNullOrEmpty(sto)) Stoyan = sto;
+                if (Get("EnvelopeSimulations") is string es && !string.IsNullOrEmpty(es)) EnvelopeSimulations = es;
+                if (Get("EnvelopeSeed") is string seed) EnvelopeSeed = seed;
+                RestorePlot(Get("Plot"));
                 if (Get("Status") is string st && !string.IsNullOrEmpty(st)) Status = st + " (restaurado del proyecto)";
 
                 _pendingPointUri = Get("PointLayer");
@@ -158,6 +195,9 @@ namespace PointPattern_Pro.UI
                     parts.Add($"columnas: {QuadratColumns}, filas: {QuadratRows}");
                     parts.Add("criterio de grilla: " + QuadratRule?.Name);
                     parts.Add("alternativa: " + SelectedAlternative?.Name);
+                    break;
+                case HistoryInteraction:
+                    parts.Add(DescribeInteraction());
                     break;
                 case HistoryKernel:
                     parts.Add("kernel: " + Kernel?.Name);

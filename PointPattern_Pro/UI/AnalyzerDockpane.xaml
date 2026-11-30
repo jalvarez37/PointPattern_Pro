@@ -4,6 +4,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:extensions="clr-namespace:ArcGIS.Desktop.Extensions;assembly=ArcGIS.Desktop.Extensions"
+             xmlns:local="clr-namespace:PointPattern_Pro.UI"
              mc:Ignorable="d"
              d:DesignHeight="700" d:DesignWidth="340">
     <UserControl.Resources>
@@ -121,6 +122,83 @@
                     <TextBlock Style="{StaticResource Label}" Text="Tamaño de celda (vacío = automático)"/>
                     <TextBox Text="{Binding CellSize, UpdateSourceTrigger=PropertyChanged}"/>
                     <Button Style="{StaticResource RunButton}" Content="Calcular y agregar al mapa" Command="{Binding KernelCommand}"/>
+                </StackPanel>
+            </TabItem>
+            <TabItem Header="Interacción">
+                <StackPanel Margin="6">
+                    <TextBlock TextWrapping="Wrap"
+                               Text="Funciones resumen de segundo orden y de distancias, con envolventes Monte Carlo y tests globales para decidir entre CSR, agregación y regularidad."/>
+                    <TextBlock Style="{StaticResource Label}" Text="Función"/>
+                    <ComboBox ItemsSource="{Binding InteractionFunctions}" SelectedItem="{Binding InteractionFunction}" DisplayMemberPath="Name"
+                              ToolTip="L estabiliza la varianza de K y es la más usada para decidir. g muestra a qué distancias hay interacción. G, F y J miran distancias al vecino más cercano y al espacio vacío."/>
+                    <CheckBox Margin="0,4,0,0" Content="Graficar L(r) − r (0 bajo CSR)" IsChecked="{Binding ShowLMinusR}"
+                              Visibility="{Binding IsLFunction, Converter={StaticResource BoolToVis}}"/>
+                    <TextBlock Style="{StaticResource Label}" Text="Corrección de borde"/>
+                    <ComboBox ItemsSource="{Binding InteractionCorrections}" SelectedItem="{Binding InteractionCorrection}" DisplayMemberPath="Name"
+                              ToolTip="Isotrópica: pondera cada par por la fracción del círculo dentro de la ventana. Traslación: por el área común de la ventana y su copia trasladada (lenta en polígonos con muchos vértices). Kaplan-Meier y borde reducido: para G, F y J."/>
+                    <Grid Margin="0,6,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="r máximo (vacío = automático)"/>
+                            <TextBox Text="{Binding InteractionRMax, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="En unidades del mapa. Automático: ¼ del lado menor de la ventana para K, L y g; donde la función teórica llega casi a 1 para G, F y J (reglas de spatstat)."/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Visibility="{Binding IsPcf, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="Coeficiente de Stoyan"/>
+                            <TextBox Text="{Binding Stoyan, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="Semiancho del kernel de Epanechnikov: h = c / √λ. Valores mayores suavizan más g(r)."/>
+                        </StackPanel>
+                    </Grid>
+
+                    <CheckBox Margin="0,10,0,0" FontWeight="SemiBold" Content="Envolventes Monte Carlo bajo CSR" IsChecked="{Binding UseEnvelope}"/>
+                    <StackPanel Margin="18,2,0,0" IsEnabled="{Binding UseEnvelope}">
+                        <TextBlock Style="{StaticResource Label}" Text="Tipo de envolvente"/>
+                        <ComboBox ItemsSource="{Binding EnvelopeTypes}" SelectedItem="{Binding EnvelopeTypeChoice}" DisplayMemberPath="Name"
+                                  ToolTip="Global: banda de ancho fijo; si la función sale de ella en algún r, se rechaza CSR al nivel indicado. Puntual: útil para ver dónde se aparta, pero no es un test."/>
+                        <Grid Margin="0,6,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="12"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Simulaciones"/>
+                                <TextBox Text="{Binding EnvelopeSimulations, UpdateSourceTrigger=PropertyChanged}"
+                                         ToolTip="Con 199 simulaciones, la envolvente global y los tests tienen nivel 0,5 %; con 19, nivel 5 %."/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="Semilla (vacío = nueva)"/>
+                                <TextBox Text="{Binding EnvelopeSeed, UpdateSourceTrigger=PropertyChanged}"
+                                         ToolTip="Con la misma semilla se repiten exactamente las mismas simulaciones. La semilla usada queda en el informe y en PP_Historial."/>
+                            </StackPanel>
+                        </Grid>
+                        <CheckBox Margin="0,6,0,0" Content="Simular con el mismo número de puntos" IsChecked="{Binding EnvelopeFixedCount}"
+                                  ToolTip="Sin marcar, cada simulación es un proceso de Poisson con la intensidad observada (número de puntos aleatorio), como spatstat."/>
+                        <CheckBox Margin="0,6,0,0" Content="Tests globales DCLF y MAD" IsChecked="{Binding UseGlobalTests}"
+                                  ToolTip="Usan las mismas simulaciones. DCLF integra la desviación al cuadrado sobre todo el rango de r; MAD toma la máxima desviación."/>
+                        <TextBlock Style="{StaticResource Label}" Text="Hipótesis alternativa de los tests"/>
+                        <ComboBox ItemsSource="{Binding Alternatives}" SelectedItem="{Binding InteractionAlternative}" DisplayMemberPath="Name"/>
+                    </StackPanel>
+
+                    <CheckBox Margin="0,10,0,0" Content="Guardar la tabla de la función y agregarla al mapa" IsChecked="{Binding SaveFunctionTable}"
+                              ToolTip="Crea PP_Funcion_L (o K, g, G, F, J) en la geodatabase del proyecto con una fila por r. Reemplaza la de la corrida anterior de la misma función."/>
+                    <StackPanel Orientation="Horizontal">
+                        <Button Style="{StaticResource RunButton}" Content="Calcular" Command="{Binding InteractionCommand}"/>
+                        <Button Style="{StaticResource RunButton}" Margin="8,10,0,0" Content="Cancelar" Command="{Binding CancelCommand}"
+                                Visibility="{Binding IsRunning, Converter={StaticResource BoolToVis}}"/>
+                    </StackPanel>
+
+                    <!-- Gráfico de la última función calculada -->
+                    <Border Margin="0,12,0,0" BorderThickness="1" BorderBrush="#40808080"
+                            Visibility="{Binding HasPlot, Converter={StaticResource BoolToVis}}">
+                        <local:FunctionPlot Data="{Binding Plot}" Height="280" Foreground="{DynamicResource Esri_TextStyleDefaultBrush}"/>
+                    </Border>
+                    <Button Style="{StaticResource RunButton}" Margin="0,4,0,0" Content="Guardar gráfico como imagen…" Command="{Binding SavePlotCommand}"
+                            Visibility="{Binding HasPlot, Converter={StaticResource BoolToVis}}"/>
                 </StackPanel>
             </TabItem>
         </TabControl>
