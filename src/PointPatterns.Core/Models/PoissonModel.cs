@@ -1,0 +1,523 @@
+using System.Text.Json.Serialization;
+using PointPatterns.Exploration;
+using PointPatterns.Geometry;
+using PointPatterns.Interaction;
+using PointPatterns.Marked;
+using PointPatterns.Statistics;
+
+namespace PointPatterns.Models;
+
+/// <summary>Un coeficiente estimado con su error estándar, test de Wald e intervalo de confianza al 95 %.</summary>
+public sealed record CoefficientEstimate(string Name, string Group, double Estimate, double StdError, double Z, double PValue,
+                                         double Lower, double Upper)
+{
+    /// <summary>e^β: factor por el que se multiplica la intensidad por cada unidad de la columna.</summary>
+    public double Ratio => Math.Exp(Estimate);
+}
+
+/// <summary>Resumen serializable de un ajuste (lo que se guarda, se informa y se compara).</summary>
+public sealed record PoissonFitSummary
+{
+    public required string Formula { get; init; }
+    public required PoissonModelSpec Spec { get; init; }
+    public required CoefficientEstimate[] Coefficients { get; init; }
+    /// <summary>Matriz de covarianza de los coeficientes (inversa de la información de Fisher).</summary>
+    public required double[][] Covariance { get; init; }
+    /// <summary>Log-verosimilitud maximizada (aproximación de Berman-Turner: Σ log λ(xᵢ) − Σ wⱼ λ(uⱼ)).</summary>
+    public required double LogLikelihood { get; init; }
+    public int Parameters => Coefficients.Length;
+    /// <summary>AIC = −2 log L + 2p.</summary>
+    public double Aic => -2 * LogLikelihood + 2 * Parameters;
+    public required bool Converged { get; init; }
+    public required int Iterations { get; init; }
+    /// <summary>Puntos de datos del patrón.</summary>
+    public required int DataCount { get; init; }
+    /// <summary>Puntos de datos usados (los demás tienen alguna covariable sin valor).</summary>
+    public required int DataUsed { get; init; }
+    public required int QuadratureCount { get; init; }
+    /// <summary>Puntos ficticios descartados por covariables sin valor.</summary>
+    public required int DummyDropped { get; init; }
+    /// <summary>Fracción del área de la ventana (peso de cuadratura) con covariables sin valor.</summary>
+    public required double AreaDroppedFraction { get; init; }
+    public required int DummyGrid { get; init; }
+    public required double WindowArea { get; init; }
+    public string[]? Types { get; init; }
+    public int[]? TypeCounts { get; init; }
+    public required string[] CovariateDescriptions { get; init; }
+    /// <summary>Mayor coeficiente estandarizado (|β|·desvío de la columna): valores enormes indican separación o un modelo degenerado.</summary>
+    public double MaxStandardizedCoefficient { get; init; }
+    public double RawResidualTotal { get; init; }
+    public double PearsonResidualTotal { get; init; }
+}
+
+/// <summary>Comparación de dos modelos anidados por razón de verosimilitudes.</summary>
+public sealed record LikelihoodRatioTest(string Reduced, string Full, double Deviance, int Df, double PValue, double DeltaAic);
+
+/// <summary>Contraste χ² de cuadrantes del modelo ajustado (quadrat.test de spatstat sobre un ppm).</summary>
+public sealed record ModelQuadratTest(int Columns, int Rows, int[] Observed, double[] Expected, Envelope[] Tiles, double ChiSquared, int Df,
+                                      double PValue, int SmallExpected);
+
+/// <summary>Gráfico de variable al acecho (lurking variable plot): residuo crudo acumulado frente a una covariable.</summary>
+public sealed record LurkingResult(string Covariate, double[] Value, double[] Empirical, double[] Sd, double MaxAbsRatio, double AtValue);
+
+/// <summary>
+/// Modelo de Poisson log-lineal ajustado por máxima verosimilitud con la cuadratura de Berman-Turner y
+/// mínimos cuadrados iterativamente reponderados (Baddeley y Turner 2000; Baddeley, Rubak y Turner 2015,
+/// cap. 9). Sin covariables es el Poisson homogéneo: λ = n/|W|.
+/// </summary>
+public sealed class PoissonModel
+{
+    private PoissonModel(Design design, Quadrature q, double[] beta, double[,] cov, PoissonFitSummary summary,
+                         bool[] used, double[][] rows, double[] lambda, Window window, IReadOnlyDictionary<string, Covariate> covariates)
+    {
+        Design = design;
+        Quadrature = q;
+        Beta = beta;
+        CovarianceMatrix = cov;
+        Summary = summary;
+        Used = used;
+        Rows = rows;
+        FittedAtQuadrature = lambda;
+        Window = window;
+        CovariateSet = covariates;
+    }
+
+    internal Design Design { get; }
+    public Quadrature Quadrature { get; }
+    /// <summary>Coeficientes β en la escala original de las covariables.</summary>
+    public double[] Beta { get; }
+    internal double[,] CovarianceMatrix { get; }
+    public PoissonFitSummary Summary { get; }
+    public PoissonModelSpec Spec => Design.Spec;
+    public Window Window { get; }
+    internal IReadOnlyDictionary<string, Covariate> CovariateSet { get; }
+    /// <summary>Puntos de cuadratura usados en el ajuste (covariables definidas).</summary>
+    internal bool[] Used { get; }
+    internal double[][] Rows { get; }
+    /// <summary>λ̂ en cada punto de cuadratura (NaN en los no usados).</summary>
+    public double[] FittedAtQuadrature { get; }
+    public bool IsMultitype => Spec.Multitype;
+    public string[]? Types => Design.Types;
+    public int TypeCount => Design.Types?.Length ?? 1;
+
+    #region Ajuste
+
+    /// <summary>Ajusta el modelo a un patrón sin marcas con la cuadratura por defecto (o una grilla nd × nd).</summary>
+    public static PoissonModel Fit(PointPattern x, PoissonModelSpec spec, IReadOnlyDictionary<string, Covariate>? covariates = null,
+                                   int? dummyGrid = null, CancellationToken cancel = default)
+    {
+        if (spec.Multitype) throw new ArgumentException("El modelo multitipo necesita un patrón marcado.");
+        return Fit(Quadrature.Build(x, dummyGrid), x.Count, x.Window, spec, covariates, null, null, cancel);
+    }
+
+    /// <summary>Ajusta el modelo a un patrón marcado (multitipo si <see cref="PoissonModelSpec.Multitype"/>).</summary>
+    public static PoissonModel Fit(MarkedPattern x, PoissonModelSpec spec, IReadOnlyDictionary<string, Covariate>? covariates = null,
+                                   int? dummyGrid = null, CancellationToken cancel = default)
+    {
+        if (!spec.Multitype) return Fit(x.Pattern, spec, covariates, dummyGrid, cancel);
+        return Fit(Quadrature.Build(x, dummyGrid), x.Count, x.Window, spec, covariates, x.Types, x.Counts, cancel);
+    }
+
+    /// <summary>Ajusta el modelo con un esquema de cuadratura dado.</summary>
+    public static PoissonModel Fit(Quadrature q, int dataCount, Window window, PoissonModelSpec spec,
+                                   IReadOnlyDictionary<string, Covariate>? covariates, IReadOnlyList<string>? types, IReadOnlyList<int>? typeCounts,
+                                   CancellationToken cancel = default)
+    {
+        covariates ??= new Dictionary<string, Covariate>();
+        var design = new Design(spec, covariates, spec.Multitype ? types : null);
+        int n = q.Count, p = design.P;
+
+        // Filas del diseño en cada punto de cuadratura; se descartan las que tienen covariables sin valor.
+        var rows = new double[n][];
+        var used = new bool[n];
+        Parallel.For(0, n, new ParallelOptions { CancellationToken = cancel }, j =>
+        {
+            var z = design.CovariateValues(q.Points[j]);
+            var row = new double[p];
+            if (design.Row(q.Points[j], q.Marks[j], z, row))
+            {
+                rows[j] = row;
+                used[j] = true;
+            }
+        });
+        int dataUsed = 0, dummyDropped = 0;
+        double wTotal = 0, wDropped = 0;
+        for (int j = 0; j < n; j++)
+        {
+            wTotal += q.Weights[j];
+            if (!used[j]) wDropped += q.Weights[j];
+            if (q.IsData[j]) { if (used[j]) dataUsed++; }
+            else if (!used[j]) dummyDropped++;
+        }
+        if (dataUsed == 0) throw new InvalidOperationException("Ningún punto de datos tiene valores de todas las covariables (¿los rásteres cubren la ventana?).");
+        if (dataUsed <= p) throw new InvalidOperationException($"El modelo tiene {p} parámetros y solo {dataUsed} puntos con covariables: simplifíquelo.");
+
+        var (beta, cov, logL, iters, converged, maxStd) = Irls(q, rows, used, p, cancel, design);
+
+        var lambda = new double[n];
+        for (int j = 0; j < n; j++) lambda[j] = used[j] ? Math.Exp(Dot(beta, rows[j])) : double.NaN;
+
+        double raw = 0, pearson = 0;
+        for (int j = 0; j < n; j++)
+        {
+            if (!used[j]) continue;
+            double l = lambda[j];
+            raw -= q.Weights[j] * l;
+            pearson -= q.Weights[j] * Math.Sqrt(l);
+            if (q.IsData[j])
+            {
+                raw += 1;
+                pearson += 1 / Math.Sqrt(l);
+            }
+        }
+
+        var coefs = new CoefficientEstimate[p];
+        for (int c = 0; c < p; c++)
+        {
+            double se = Math.Sqrt(Math.Max(cov[c, c], 0));
+            double zv = beta[c] / se;
+            double pv = 2 * SpecialFunctions.NormalCdf(-Math.Abs(zv));
+            coefs[c] = new CoefficientEstimate(design.Columns[c].Name, design.Columns[c].Group, beta[c], se, zv, pv,
+                                               beta[c] - 1.959963984540054 * se, beta[c] + 1.959963984540054 * se);
+        }
+        var covJagged = Enumerable.Range(0, p).Select(i => Enumerable.Range(0, p).Select(k => cov[i, k]).ToArray()).ToArray();
+
+        var summary = new PoissonFitSummary
+        {
+            Formula = spec.Formula,
+            Spec = spec,
+            Coefficients = coefs,
+            Covariance = covJagged,
+            LogLikelihood = logL,
+            Converged = converged,
+            Iterations = iters,
+            DataCount = dataCount,
+            DataUsed = dataUsed,
+            QuadratureCount = n,
+            DummyDropped = dummyDropped,
+            AreaDroppedFraction = wTotal > 0 ? wDropped / wTotal : 0,
+            DummyGrid = q.DummyGrid,
+            WindowArea = window.Area,
+            Types = spec.Multitype ? types?.ToArray() : null,
+            TypeCounts = spec.Multitype ? typeCounts?.ToArray() : null,
+            CovariateDescriptions = design.Covariates.Select(c => $"{c.Name}: {c.Description}").ToArray(),
+            MaxStandardizedCoefficient = maxStd,
+            RawResidualTotal = raw,
+            PearsonResidualTotal = pearson,
+        };
+        return new PoissonModel(design, q, beta, cov, summary, used, rows, lambda, window, covariates);
+    }
+
+    private static double Dot(double[] a, double[] b)
+    {
+        double s = 0;
+        for (int i = 0; i < a.Length; i++) s += a[i] * b[i];
+        return s;
+    }
+
+    /// <summary>
+    /// Newton-Raphson (equivalente a IRLS con enlace logarítmico) sobre columnas estandarizadas, con reducción
+    /// del paso si la verosimilitud baja. Devuelve β y su covarianza en la escala original.
+    /// </summary>
+    private static (double[] Beta, double[,] Cov, double LogL, int Iterations, bool Converged, double MaxStd) Irls(
+        Quadrature q, double[][] rows, bool[] used, int p, CancellationToken cancel, Design design)
+    {
+        int n = q.Count;
+        var idx = Enumerable.Range(0, n).Where(j => used[j]).ToArray();
+        int m = idx.Length;
+
+        // Estandarización de las columnas (salvo el intercepto) para un sistema bien condicionado.
+        var mean = new double[p];
+        var sd = new double[p];
+        sd[0] = 1;
+        for (int c = 1; c < p; c++)
+        {
+            double s = 0, s2 = 0;
+            foreach (int j in idx) { s += rows[j][c]; }
+            double mu = s / m;
+            foreach (int j in idx) { double d = rows[j][c] - mu; s2 += d * d; }
+            double sdev = Math.Sqrt(s2 / m);
+            if (!(sdev > 0))
+                throw new InvalidOperationException($"La columna «{design.Columns[c].Name}» es constante en la ventana: no se puede estimar su efecto.");
+            mean[c] = mu;
+            sd[c] = sdev;
+        }
+        var xs = new double[m][];
+        var w = new double[m];
+        var y = new bool[m];
+        for (int a = 0; a < m; a++)
+        {
+            int j = idx[a];
+            var row = new double[p];
+            row[0] = 1;
+            for (int c = 1; c < p; c++) row[c] = (rows[j][c] - mean[c]) / sd[c];
+            xs[a] = row;
+            w[a] = q.Weights[j];
+            y[a] = q.IsData[j];
+        }
+        int nData = y.Count(v => v);
+        double wSum = w.Sum();
+
+        var beta = new double[p];
+        beta[0] = Math.Log(nData / wSum);
+
+        double LogL(double[] b, double[] eta)
+        {
+            double s = 0;
+            for (int a = 0; a < m; a++)
+            {
+                double e = Dot(b, xs[a]);
+                eta[a] = e;
+                if (y[a]) s += e;
+                s -= w[a] * Math.Exp(Math.Min(e, 700));
+            }
+            return s;
+        }
+
+        var etaBuf = new double[m];
+        double ll = LogL(beta, etaBuf);
+        bool converged = false;
+        int iter = 0;
+        double[,] chol = new double[p, p];
+        for (iter = 1; iter <= 100; iter++)
+        {
+            cancel.ThrowIfCancellationRequested();
+            var (grad, hess) = GradHess(xs, w, y, etaBuf, p);
+            if (!SymmetricMatrix.TryCholesky(hess, out chol))
+                throw new InvalidOperationException("Las columnas del modelo son colineales (o una covariable casi no varía): quite alguna covariable o término.");
+            var step = SymmetricMatrix.Solve(chol, grad);
+            double t = 1;
+            double newLl = double.NegativeInfinity;
+            var nb = new double[p];
+            var newEta = new double[m];
+            for (int half = 0; half < 40; half++)
+            {
+                for (int c = 0; c < p; c++) nb[c] = beta[c] + t * step[c];
+                newLl = LogL(nb, newEta);
+                if (newLl >= ll - 1e-12 * Math.Abs(ll)) break;
+                t /= 2;
+            }
+            double change = newLl - ll;
+            beta = nb;
+            etaBuf = newEta;
+            double maxStep = step.Max(Math.Abs) * t;
+            ll = newLl;
+            if (Math.Abs(change) < 1e-11 * (Math.Abs(ll) + 1) && maxStep < 1e-7)
+            {
+                converged = true;
+                break;
+            }
+        }
+        // Información de Fisher en el óptimo.
+        var (_, h) = GradHess(xs, w, y, etaBuf, p);
+        if (!SymmetricMatrix.TryCholesky(h, out chol))
+            throw new InvalidOperationException("La matriz de información es singular: el modelo no es identificable con estos datos.");
+        var covS = SymmetricMatrix.Inverse(chol);
+
+        // Vuelta a la escala original: β_raw = A·β_s.
+        var a0 = new double[p, p];
+        a0[0, 0] = 1;
+        for (int c = 1; c < p; c++)
+        {
+            a0[0, c] = -mean[c] / sd[c];
+            a0[c, c] = 1 / sd[c];
+        }
+        var raw = new double[p];
+        for (int i = 0; i < p; i++)
+            for (int k = 0; k < p; k++) raw[i] += a0[i, k] * beta[k];
+        var cov = new double[p, p];
+        for (int i = 0; i < p; i++)
+            for (int k = 0; k < p; k++)
+            {
+                double s = 0;
+                for (int u = 0; u < p; u++)
+                {
+                    if (a0[i, u] == 0) continue;
+                    for (int v = 0; v < p; v++) s += a0[i, u] * covS[u, v] * a0[k, v];
+                }
+                cov[i, k] = s;
+            }
+        double maxStd = 0;
+        for (int c = 1; c < p; c++) maxStd = Math.Max(maxStd, Math.Abs(beta[c]));
+        return (raw, cov, ll, Math.Min(iter, 100), converged, maxStd);
+    }
+
+    private static (double[] Grad, double[,] Hess) GradHess(double[][] xs, double[] w, bool[] y, double[] eta, int p)
+    {
+        int m = xs.Length;
+        int chunks = Math.Max(1, Math.Min(Environment.ProcessorCount, m / 2000));
+        var grads = new double[chunks][];
+        var hesses = new double[chunks][,];
+        Parallel.For(0, chunks, ch =>
+        {
+            var g = new double[p];
+            var h = new double[p, p];
+            int from = (int)((long)m * ch / chunks), to = (int)((long)m * (ch + 1) / chunks);
+            for (int a = from; a < to; a++)
+            {
+                double mu = w[a] * Math.Exp(Math.Min(eta[a], 700));
+                var x = xs[a];
+                double r = (y[a] ? 1 : 0) - mu;
+                for (int i = 0; i < p; i++)
+                {
+                    g[i] += x[i] * r;
+                    double xm = x[i] * mu;
+                    for (int k = 0; k <= i; k++) h[i, k] += xm * x[k];
+                }
+            }
+            grads[ch] = g;
+            hesses[ch] = h;
+        });
+        var grad = new double[p];
+        var hess = new double[p, p];
+        for (int ch = 0; ch < chunks; ch++)
+            for (int i = 0; i < p; i++)
+            {
+                grad[i] += grads[ch][i];
+                for (int k = 0; k <= i; k++) hess[i, k] += hesses[ch][i, k];
+            }
+        for (int i = 0; i < p; i++)
+            for (int k = 0; k < i; k++) hess[k, i] = hess[i, k];
+        return (grad, hess);
+    }
+
+    /// <summary>El mismo esquema de cuadratura y covariables con otra especificación (para comparar modelos anidados).</summary>
+    public PoissonModel Refit(PoissonModelSpec spec, CancellationToken cancel = default) =>
+        Fit(Quadrature, Summary.DataCount, Window, spec, CovariateSet, Summary.Types ?? Types, Summary.TypeCounts, cancel);
+
+    #endregion
+
+    #region Predicción
+
+    /// <summary>Intensidad ajustada λ̂(u) del tipo <paramref name="type"/>; NaN donde alguna covariable no tiene valor.</summary>
+    public double Intensity(Point2D u, int type = 0)
+    {
+        var z = Design.CovariateValues(u);
+        var row = new double[Design.P];
+        return Design.Row(u, type, z, row) ? Math.Exp(Dot(Beta, row)) : double.NaN;
+    }
+
+    /// <summary>Intensidad total Σ_k λ̂_k(u) (igual a λ̂(u) sin marcas).</summary>
+    public double TotalIntensity(Point2D u)
+    {
+        if (!IsMultitype) return Intensity(u);
+        var z = Design.CovariateValues(u);
+        var row = new double[Design.P];
+        double s = 0;
+        for (int k = 0; k < TypeCount; k++)
+        {
+            if (!Design.Row(u, k, z, row)) return double.NaN;
+            s += Math.Exp(Dot(Beta, row));
+        }
+        return s;
+    }
+
+    /// <summary>
+    /// Superficie de intensidad ajustada en una grilla de celdas cuadradas (NaN fuera de W o sin covariables).
+    /// <paramref name="type"/> = −1 da la intensidad total.
+    /// </summary>
+    public DensityGrid IntensityGrid(double cellSize, int type = -1, CancellationToken cancel = default)
+    {
+        var b = Window.Bounds;
+        int nx = Math.Max(1, (int)Math.Ceiling(b.Width / cellSize));
+        int ny = Math.Max(1, (int)Math.Ceiling(b.Height / cellSize));
+        var ext = new Envelope(b.MinX, b.MinY, b.MinX + nx * cellSize, b.MinY + ny * cellSize);
+        var values = new double[nx * ny];
+        Parallel.For(0, ny, new ParallelOptions { CancellationToken = cancel }, r =>
+        {
+            for (int c = 0; c < nx; c++)
+            {
+                var u = new Point2D(ext.MinX + (c + 0.5) * cellSize, ext.MinY + (r + 0.5) * cellSize);
+                values[r * nx + c] = !Window.Contains(u) ? double.NaN : type < 0 ? TotalIntensity(u) : Intensity(u, type);
+            }
+        });
+        return new DensityGrid(ext, nx, ny, values);
+    }
+
+    /// <summary>λ̂ en los puntos de datos (en el orden del patrón).</summary>
+    public double[] FittedAtData()
+    {
+        var q = Quadrature;
+        var result = new double[Summary.DataCount];
+        Array.Fill(result, double.NaN);
+        for (int j = 0; j < q.Count; j++)
+            if (q.IsData[j] && q.DataIndex[j] >= 0) result[q.DataIndex[j]] = FittedAtQuadrature[j];
+        return result;
+    }
+
+    /// <summary>Número esperado de puntos: ∫_W λ̂ (por la cuadratura), total o por tipo.</summary>
+    public double ExpectedCount(int type = -1)
+    {
+        double s = 0;
+        var q = Quadrature;
+        for (int j = 0; j < q.Count; j++)
+            if (Used[j] && (type < 0 || q.Marks[j] == type)) s += q.Weights[j] * FittedAtQuadrature[j];
+        return s;
+    }
+
+    #endregion
+
+    #region Simulación
+
+    /// <summary>
+    /// Cota superior de λ̂ en W para simular por adelgazamiento: el máximo en los puntos de cuadratura y en una
+    /// grilla fina, con un margen del 10 %.
+    /// </summary>
+    public double[] IntensityBounds()
+    {
+        var max = new double[TypeCount];
+        var q = Quadrature;
+        for (int j = 0; j < q.Count; j++)
+            if (Used[j] && FittedAtQuadrature[j] > max[q.Marks[j]]) max[q.Marks[j]] = FittedAtQuadrature[j];
+        var b = Window.Bounds;
+        const int g = 200;
+        var locks = new object();
+        Parallel.For(0, g, r =>
+        {
+            var local = new double[TypeCount];
+            for (int c = 0; c < g; c++)
+            {
+                var u = new Point2D(b.MinX + (c + 0.5) * b.Width / g, b.MinY + (r + 0.5) * b.Height / g);
+                if (!Window.Contains(u)) continue;
+                for (int k = 0; k < TypeCount; k++)
+                {
+                    double l = Intensity(u, k);
+                    if (l > local[k]) local[k] = l;
+                }
+            }
+            lock (locks) for (int k = 0; k < TypeCount; k++) max[k] = Math.Max(max[k], local[k]);
+        });
+        return max.Select(v => v * 1.1).ToArray();
+    }
+
+    /// <summary>
+    /// Simula el modelo ajustado (Poisson inhomogéneo por adelgazamiento de Lewis y Shedler). Devuelve los puntos
+    /// y el tipo de cada uno (0 sin marcas).
+    /// </summary>
+    public (List<Point2D> Points, List<int> Marks) Simulate(Random rng, double[]? bounds = null)
+    {
+        bounds ??= IntensityBounds();
+        var b = Window.Bounds;
+        var pts = new List<Point2D>();
+        var marks = new List<int>();
+        for (int k = 0; k < TypeCount; k++)
+        {
+            double lmax = bounds[k];
+            if (!(lmax > 0)) continue;
+            int n = Envelopes.Poisson(rng, lmax * b.Area);
+            for (int i = 0; i < n; i++)
+            {
+                var u = new Point2D(b.MinX + rng.NextDouble() * b.Width, b.MinY + rng.NextDouble() * b.Height);
+                double v = rng.NextDouble();
+                if (!Window.Contains(u)) continue;
+                double l = Intensity(u, k);
+                if (double.IsNaN(l) || v * lmax >= l) continue;
+                pts.Add(u);
+                marks.Add(k);
+            }
+        }
+        return (pts, marks);
+    }
+
+    #endregion
+}
