@@ -22,7 +22,7 @@ namespace PointPattern_Pro.UI
                 : null;
 
         /// <summary>Claves que se guardan en el proyecto.</summary>
-        internal static readonly string[] SettingKeys =
+        internal static readonly string[] SettingKeys = new[]
         {
             "PointLayer", "WindowLayer", "WindowMethod", "SelectedOnly", "ShowWindowOnMap", "SelectedTab",
             "Alternative", "DrawNearestNeighbourLines",
@@ -36,10 +36,10 @@ namespace PointPattern_Pro.UI
             "MarkGlobalTests", "MarkAlternative", "MarkSaveTable", "MarkPlot",
             "RiskType", "RiskBandwidth", "RiskSigma", "RiskCellSize", "RiskSurfaces", "RiskSegregationTest", "RiskSimulations",
             "Status", "Results",
-        };
+        }.Concat(ModelSettingKeys).ToArray();
 
         /// <summary>Propiedades cuyo cambio marca el proyecto como modificado.</summary>
-        private static readonly HashSet<string> PersistedProperties = new()
+        private static readonly HashSet<string> PersistedProperties = new HashSet<string>
         {
             nameof(PointLayer), nameof(WindowLayer), nameof(SelectedOnly), nameof(ShowWindowOnMap), nameof(SelectedTab),
             nameof(SelectedAlternative), nameof(DrawNearestNeighbourLines),
@@ -54,7 +54,7 @@ namespace PointPattern_Pro.UI
             nameof(MarkSimulations), nameof(MarkSeed), nameof(MarkFixedCount), nameof(MarkGlobalTests), nameof(MarkAlternative), nameof(MarkSaveTable),
             nameof(MarkPlot), nameof(RiskType), nameof(RiskBandwidthChoice), nameof(RiskSigma), nameof(RiskCellSize), nameof(RiskSurfaces),
             nameof(RiskSegregationTest), nameof(RiskSimulations),
-        };
+        }.Concat(ModelPersistedProperties).ToHashSet();
 
         // Capas y campo guardados que todavía no se encontraron (el mapa puede no estar activo al abrir el proyecto).
         private string _pendingPointUri, _pendingWindowUri, _pendingPopulation;
@@ -79,7 +79,7 @@ namespace PointPattern_Pro.UI
         internal Dictionary<string, string> CollectSettings()
         {
             var inv = CultureInfo.InvariantCulture;
-            return new Dictionary<string, string>
+            var d = new Dictionary<string, string>
             {
                 ["PointLayer"] = PointLayer?.Layer?.URI ?? _pendingPointUri,
                 ["WindowLayer"] = WindowLayer?.Layer?.URI ?? (WindowLayer == null ? _pendingWindowUri : null),
@@ -142,6 +142,8 @@ namespace PointPattern_Pro.UI
                 ["Status"] = Status,
                 ["Results"] = Results,
             };
+            CollectModelSettings(d);
+            return d;
         }
 
         internal void ApplySettings(IReadOnlyDictionary<string, string> s)
@@ -227,6 +229,9 @@ namespace PointPattern_Pro.UI
                 _pendingRiskType = NonEmpty("RiskType");
                 if (Get("Status") is string st && !string.IsNullOrEmpty(st)) Status = st + " (restaurado del proyecto)";
 
+                // Modelos
+                ApplyModelSettings(Get);
+
                 _pendingPointUri = Get("PointLayer");
                 _pendingWindowUri = Get("WindowLayer");
                 _pendingWindowMethod = Enum.TryParse(Get("WindowMethod"), out BoundingMethod m) ? m : null;
@@ -267,6 +272,11 @@ namespace PointPattern_Pro.UI
                 case HistoryMarkCross:
                 case HistoryMarkRisk:
                     parts.Add(DescribeMarks(analysis));
+                    break;
+                case HistoryModelFit:
+                case HistoryModelCompare:
+                case HistoryModelSimulate:
+                    parts.Add(DescribeModels(analysis));
                     break;
                 case HistoryKernel:
                     parts.Add("kernel: " + Kernel?.Name);

@@ -1,7 +1,7 @@
 # PointPattern Pro
 
 Add-in para ArcGIS Pro 3.7 (.NET 10) que analiza patrones puntuales: intensidad, tipo de interacción
-(agregación, regularidad o aleatoriedad espacial completa, CSR) y, en fases siguientes, modelos.
+(agregación, regularidad o aleatoriedad espacial completa, CSR), patrones marcados y modelos de Poisson.
 
 ## Estructura
 
@@ -76,6 +76,31 @@ con marca nula se descartan. Las marcas numéricas continuas quedan fuera de la 
 
 El motor está en `src/PointPatterns.Core/Marked`.
 
+## Fase 4: modelos de Poisson
+
+Pestaña **Modelos** del analizador y grupo «Modelos» del ribbon («Ajustar modelo», «Comparar modelos» y «Simular modelo»).
+
+- **Modelos**: Poisson homogéneo (λ = n/|W|), inhomogéneo con log λ(u) = β₀ + Σ βₖ·Zₖ(u) y multitipo (el tipo del campo de
+  marca de la pestaña Marcas como factor, con o sin una pendiente propia por tipo). Cada covariable entra lineal, cuadrática
+  o logarítmica, y se puede sumar una tendencia lineal o cuadrática en x, y.
+- **Covariables**: rásteres del mapa (valor del píxel más cercano; se leen solo en la extensión de la ventana y se proyectan
+  si hace falta) y distancia a capas de puntos, líneas o polígonos (0 dentro de un polígono), como `distfun` de spatstat.
+- **Ajuste** por máxima verosimilitud con la cuadratura de Berman-Turner (ficticios en una grilla nd × nd, pesos por conteo
+  en teselas, por tipo en el multitipo) y Newton-Raphson/IRLS sobre columnas estandarizadas. Coeficientes con error
+  estándar, z, p, e^β e intervalo de confianza; log-verosimilitud y AIC.
+- **Comparación**: razón de verosimilitudes frente al modelo homogéneo y al quitar cada término (drop1), y tabla por AIC
+  con pesos de Akaike de todos los modelos ajustados a los mismos datos (se guarda con el proyecto).
+- **Diagnóstico**: test χ² de cuadrantes del modelo, gráfico de variable al acecho (residuo crudo acumulado con ±2 desvíos
+  que descuentan la estimación), ráster de residuos suavizados y **envolvente de L inhomogénea** (simula el modelo y lo
+  vuelve a ajustar en cada simulación), que dice si queda agregación (candidato a Cox, fase 5) o inhibición (Gibbs).
+- **Salidas** (reemplazadas en cada corrida): PP_Intensidad_Poisson (y una por tipo), PP_Residuos_Poisson,
+  PP_Modelo_Coeficientes, PP_Funcion_Linhom y PP_Simulacion; informe, registro y PP_Historial.
+- Advertencias: independencia supuesta por los errores estándar, separación, puntos o área sin covariables, grilla de
+  cuadratura más gruesa que los píxeles, unidades de los coeficientes, tipos con pocos puntos, y la conclusión de la
+  pestaña Interacción (la agregación bajo CSR puede deberse a la inhomogeneidad).
+
+El motor está en `src/PointPatterns.Core/Models`; K, L y g inhomogéneas en `Interaction/InhomogeneousFunctions.cs`.
+
 ## Validación
 
 Cada método se compara con spatstat 3.4 sobre `cells` (regular), `redwood` (agregado), `japanesepines` (CSR)
@@ -93,6 +118,7 @@ Para regenerar las referencias (requiere R con los paquetes `spatstat` y `jsonli
 Rscript tools/R/generate_fixtures.R
 Rscript tools/R/generate_interaction_fixtures.R
 Rscript tools/R/generate_marked_fixtures.R
+Rscript tools/R/generate_model_fixtures.R
 ```
 
 En la fase 2, K, L, G, J, las envolventes y los tests DCLF y MAD coinciden con spatstat 3.5 a 1e-6 (los tests
@@ -107,6 +133,14 @@ poligonal). K, L, g y G cruzadas y «punto», p_ij, las probabilidades en los pu
 el estadístico de segregación y las envolventes y tests de etiquetado aleatorio coinciden con spatstat a 1e-6 (con
 los mismos etiquetados que usa R). Como en la fase 2, la traslación en polígonos, g cruzada (suma exacta sin FFT) y
 p_ij (suma exacta del kernel gaussiano en vez de density() con FFT) se calculan exactas en R.
+
+En la fase 4 se usan `bei` (3604 árboles con rásteres de elevación y pendiente), `copper` (distancia a fallas), `amacrine` y
+`lansing` (multitipo) y 80 puntos en `letterR`. Coeficientes, errores estándar, covarianza, log-verosimilitud, AIC, λ̂ en los
+datos, cuadratura por defecto y razón de verosimilitudes coinciden con `ppm()` a 1e-6 (las referencias se ajustan con
+`gcontrol = list(epsilon = 1e-14)`, porque el criterio por defecto de `glm` deja errores de ~1e-5). Kinhom y pcfinhom
+(`fast = FALSE`) coinciden a 1e-6 y la variable al acecho a 1e-5. En polígonos la grilla de ficticios difiere de la de
+spatstat (que usa centroides de píxeles), así que se valida también con su misma cuadratura; el test de cuadrantes del
+modelo integra λ̂ con la cuadratura del ajuste y spatstat sobre una imagen de píxeles (≈ 1 % de diferencia).
 
 spatstat (GPL) solo se usa para producir valores de referencia; su código no se porta ni se distribuye.
 

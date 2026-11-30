@@ -5,9 +5,9 @@
         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
         xsi:schemaLocation="http://schemas.esri.com/DADF/Registry file:///C:/Program%20Files/ArcGIS/Pro/bin/ArcGIS.Desktop.Framework.xsd">
 
-  <AddInInfo id="{f2a55e07-bd84-4a90-8bf0-dc12da5a8906}" version="0.3" desktopVersion="3.7.1901" product="ArcGISPro">
+  <AddInInfo id="{f2a55e07-bd84-4a90-8bf0-dc12da5a8906}" version="0.4" desktopVersion="3.7.1901" product="ArcGISPro">
     <Name>PointPattern Pro</Name>
-    <Description>Análisis de patrones puntuales: intensidad, cuadrantes, vecino más cercano, Clark-Evans, densidad kernel, funciones K, L, g, G, F y J con envolventes Monte Carlo y tests DCLF y MAD; patrones marcados: funciones cruzadas, conexión de marcas, riesgo relativo y segregación.</Description>
+    <Description>Análisis de patrones puntuales: intensidad, cuadrantes, vecino más cercano, Clark-Evans, densidad kernel, funciones K, L, g, G, F y J con envolventes Monte Carlo y tests DCLF y MAD; patrones marcados: funciones cruzadas, conexión de marcas, riesgo relativo y segregación; modelos de Poisson homogéneo, inhomogéneo (covariables ráster y de distancia) y multitipo con diagnóstico, comparación por AIC y simulación.</Description>
     <Image>Images\AddinDesktop32.png</Image>
     <Author>jalvarez</Author>
     <Company>jalvarez</Company>
@@ -23,6 +23,7 @@
           <group refID="PointPattern_Pro_ExplorationGroup"/>
           <group refID="PointPattern_Pro_InteractionGroup"/>
           <group refID="PointPattern_Pro_MarksGroup"/>
+          <group refID="PointPattern_Pro_ModelsGroup"/>
         </tab>
       </tabs>
 
@@ -42,6 +43,11 @@
         <group id="PointPattern_Pro_MarksGroup" caption="Marcas" keytip="M">
           <button refID="PointPattern_Pro_CrossFunctions" size="large"/>
           <button refID="PointPattern_Pro_RelativeRisk" size="large"/>
+        </group>
+        <group id="PointPattern_Pro_ModelsGroup" caption="Modelos" keytip="O">
+          <button refID="PointPattern_Pro_ModelFit" size="large"/>
+          <button refID="PointPattern_Pro_ModelCompare" size="large"/>
+          <button refID="PointPattern_Pro_ModelSimulate" size="large"/>
         </group>
       </groups>
 
@@ -85,6 +91,21 @@
                 loadOnClick="true" keytip="R"
                 smallImage="GenericButtonGreen16" largeImage="GenericButtonGreen32">
           <tooltip heading="Riesgo relativo y segregación">Probabilidad de cada tipo en el espacio (ráster) y test Monte Carlo de segregación espacial de tipos.<disabledText /></tooltip>
+        </button>
+        <button id="PointPattern_Pro_ModelFit" caption="Ajustar modelo" className="PointPattern_Pro.UI.ModelFitButton"
+                loadOnClick="true" keytip="J"
+                smallImage="GenericButtonPurple16" largeImage="GenericButtonPurple32">
+          <tooltip heading="Ajustar un modelo de Poisson">Poisson homogéneo, inhomogéneo con covariables (rásteres o distancias a entidades) o multitipo: coeficientes, AIC, test de cuadrantes, variable al acecho, envolvente de L inhomogénea y ráster de intensidad.<disabledText /></tooltip>
+        </button>
+        <button id="PointPattern_Pro_ModelCompare" caption="Comparar modelos" className="PointPattern_Pro.UI.ModelCompareButton"
+                loadOnClick="true" keytip="P"
+                smallImage="GenericButtonOrange16" largeImage="GenericButtonOrange32">
+          <tooltip heading="Comparar modelos">Modelos ajustados a los mismos datos ordenados por AIC, con pesos de Akaike y razón de verosimilitudes entre los anidados.<disabledText /></tooltip>
+        </button>
+        <button id="PointPattern_Pro_ModelSimulate" caption="Simular modelo" className="PointPattern_Pro.UI.ModelSimulateButton"
+                loadOnClick="true" keytip="S"
+                smallImage="GenericButtonRed16" largeImage="GenericButtonRed32">
+          <tooltip heading="Simular el modelo ajustado">Patrones simulados del último modelo ajustado, como capa PP_Simulacion.<disabledText /></tooltip>
         </button>
       </controls>
 

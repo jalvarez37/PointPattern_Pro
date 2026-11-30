@@ -27,6 +27,7 @@ namespace PointPattern_Pro.UI
         Kernel = 2,
         Interaction = 3,
         Marks = 4,
+        Models = 5,
     }
 
     /// <summary>Una capa, o un método de geometría envolvente para la ventana, en una lista desplegable.</summary>
@@ -60,7 +61,7 @@ namespace PointPattern_Pro.UI
         Manual,
     }
 
-    /// <summary>Dockpane «Analizador de patrones»: datos de entrada, exploración (fase 1), interacción (fase 2) y marcas (fase 3).</summary>
+    /// <summary>Dockpane «Analizador de patrones»: datos de entrada, exploración (fase 1), interacción (fase 2), marcas (fase 3) y modelos (fase 4).</summary>
     internal partial class AnalyzerDockpaneViewModel : DockPane
     {
         private const string DockPaneId = "PointPattern_Pro_AnalyzerDockpane";
@@ -287,6 +288,7 @@ namespace PointPattern_Pro.UI
             if (_pendingPointUri != null && PointLayer?.Layer?.URI == _pendingPointUri) _pendingPointUri = null;
             if (_pendingWindowUri != null && WindowLayer?.Layer?.URI == _pendingWindowUri) _pendingWindowUri = null;
             if (_pendingWindowMethod != null && WindowLayer?.Layer == null && WindowLayer?.Method == _pendingWindowMethod) _pendingWindowMethod = null;
+            RefreshCovariateLayers();
         }
 
         #endregion

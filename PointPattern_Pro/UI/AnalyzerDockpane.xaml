@@ -13,6 +13,7 @@
                 <extensions:DesignOnlyResourceDictionary Source="pack://application:,,,/ArcGIS.Desktop.Framework;component\Themes\Default.xaml"/>
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+            <local:InverseBoolToVisibilityConverter x:Key="InverseBoolToVis"/>
             <Style x:Key="Label" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
                 <Setter Property="Margin" Value="0,6,0,2"/>
             </Style>
@@ -335,6 +336,171 @@
                         </Border>
                         <Button Style="{StaticResource RunButton}" Margin="0,4,0,0" Content="Guardar gráfico como imagen…" Command="{Binding SaveMarkPlotCommand}"
                                 Visibility="{Binding HasMarkPlot, Converter={StaticResource BoolToVis}}"/>
+                    </StackPanel>
+                </StackPanel>
+            </TabItem>
+            <TabItem Header="Modelos">
+                <StackPanel Margin="6">
+                    <TextBlock TextWrapping="Wrap"
+                               Text="Modelos de Poisson: intensidad constante, función de covariables (rásteres o distancias) o distinta por tipo. Se ajustan por máxima verosimilitud y se comparan por AIC."/>
+                    <TextBlock Style="{StaticResource Label}" Text="Análisis"/>
+                    <ComboBox ItemsSource="{Binding ModelAnalyses}" SelectedItem="{Binding ModelAnalysisChoice}" DisplayMemberPath="Name"/>
+
+                    <!-- Ajuste -->
+                    <StackPanel Visibility="{Binding IsModelFit, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Style="{StaticResource Label}" Text="Modelo"/>
+                        <ComboBox ItemsSource="{Binding ModelKinds}" SelectedItem="{Binding ModelKindChoice}" DisplayMemberPath="Name"
+                                  ToolTip="Homogéneo: λ constante (CSR), la referencia. Inhomogéneo: log λ(u) = β₀ + Σ βₖ·Zₖ(u)."/>
+                        <CheckBox Margin="0,6,0,0" Content="Multitipo: el tipo como factor (una intensidad por tipo)" IsChecked="{Binding ModelMultitype}"
+                                  IsEnabled="{Binding CanModelMultitype}"
+                                  ToolTip="Usa el campo de marca elegido en la pestaña Marcas. Cada tipo tiene su propio nivel de intensidad; las covariables actúan igual en todos salvo que marque la opción siguiente."/>
+                        <TextBlock Margin="18,0,0,0" Text="{Binding ModelMarkFieldText}" TextWrapping="Wrap" FontSize="11"/>
+                        <CheckBox Margin="18,4,0,0" Content="Cada tipo con su propia respuesta a las covariables" IsChecked="{Binding ModelTypeInteraction}"
+                                  IsEnabled="{Binding ModelMultitype}"
+                                  ToolTip="Interacción tipo × covariable (marks * Z en spatstat): una pendiente por tipo. Necesita bastantes puntos de cada tipo."/>
+
+                        <StackPanel Visibility="{Binding IsInhomogeneousModel, Converter={StaticResource BoolToVis}}">
+                            <DockPanel Margin="0,8,0,2">
+                                <Button DockPanel.Dock="Right" Padding="6,0" Content="↻" ToolTip="Actualizar la lista de capas" Command="{Binding RefreshCovariatesCommand}"/>
+                                <TextBlock Text="Covariables (capas del mapa activo)" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <TextBlock Text="Rásteres: su valor en cada lugar. Capas de puntos, líneas o polígonos: la distancia a ellas (0 dentro de un polígono)."
+                                       TextWrapping="Wrap" FontSize="11"/>
+                            <TextBlock Margin="0,4,0,0" Text="No hay rásteres ni otras capas vectoriales en el mapa." FontSize="11" FontStyle="Italic"
+                                       Visibility="{Binding HasModelCovariates, Converter={StaticResource InverseBoolToVis}}"/>
+                            <ItemsControl Margin="0,4,0,0" ItemsSource="{Binding ModelCovariates}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,2,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="100"/>
+                                            </Grid.ColumnDefinitions>
+                                            <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}" VerticalAlignment="Center"
+                                                      ToolTip="{Binding Key}">
+                                                <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
+                                            </CheckBox>
+                                            <ComboBox Grid.Column="1" Margin="4,0,0,0" ItemsSource="{Binding FormChoices}" SelectedItem="{Binding Form}"
+                                                      DisplayMemberPath="Name" IsEnabled="{Binding IsSelected}"
+                                                      ToolTip="Lineal: β·Z. Cuadrática: β₁·Z + β₂·Z² (permite un óptimo). Logaritmo: β·log Z (Z &gt; 0)."/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Style="{StaticResource Label}" Text="Tendencia espacial en las coordenadas"/>
+                            <ComboBox ItemsSource="{Binding ModelTrends}" SelectedItem="{Binding ModelTrend}" DisplayMemberPath="Name"
+                                      ToolTip="Describe la variación de la intensidad que no explican las covariables. Útil sin covariables o como control."/>
+                        </StackPanel>
+
+                        <TextBlock Style="{StaticResource Label}" Text="Grilla de ficticios de la cuadratura (vacío = automática)"/>
+                        <TextBox Text="{Binding ModelDummyGrid, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="nd: se usan nd × nd ficticios. Automática como spatstat: el mayor entre 32 y 10·⌈2√n/10⌉. Más fina = integral más exacta y ajuste más lento."/>
+
+                        <TextBlock Style="{StaticResource Label}" FontWeight="SemiBold" Text="Diagnóstico y salidas"/>
+                        <CheckBox Content="Comparar con el modelo sin cada término" IsChecked="{Binding ModelDropOne}"
+                                  ToolTip="Razón de verosimilitudes y ΔAIC al quitar cada covariable, la tendencia o el tipo."/>
+                        <CheckBox Margin="0,4,0,0" Content="Ráster de intensidad ajustada (PP_Intensidad_Poisson)" IsChecked="{Binding ModelIntensityRaster}"/>
+                        <CheckBox Margin="18,2,0,0" Content="También un ráster por tipo (multitipo)" IsChecked="{Binding ModelPerTypeRasters}" IsEnabled="{Binding ModelMultitype}"/>
+                        <CheckBox Margin="0,4,0,0" Content="Ráster de residuos suavizados (PP_Residuos_Poisson)" IsChecked="{Binding ModelResidualRaster}"
+                                  ToolTip="Dónde hay más (positivo) o menos (negativo) puntos que los que predice el modelo."/>
+                        <Grid Margin="0,4,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="12"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Celda (vacío = auto)"/>
+                                <TextBox Text="{Binding ModelCellSize, UpdateSourceTrigger=PropertyChanged}"
+                                         ToolTip="Tamaño de celda de los rásteres, en unidades del mapa. Automático: lado mayor de la ventana / 250."/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" IsEnabled="{Binding ModelResidualRaster}">
+                                <TextBlock Text="σ residuos (vacío = auto)"/>
+                                <TextBox Text="{Binding ModelResidualSigma, UpdateSourceTrigger=PropertyChanged}"
+                                         ToolTip="Ancho del kernel gaussiano. Automático: 1/8 del lado menor de la ventana."/>
+                            </StackPanel>
+                        </Grid>
+                        <CheckBox Margin="0,6,0,0" Content="Test de cuadrantes del modelo (columnas × filas)" IsChecked="{Binding ModelQuadratTest}"/>
+                        <Grid Margin="18,2,0,0" IsEnabled="{Binding ModelQuadratTest}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="12"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox Grid.Column="0" Text="{Binding ModelQuadratColumns, UpdateSourceTrigger=PropertyChanged}"/>
+                            <TextBox Grid.Column="2" Text="{Binding ModelQuadratRows, UpdateSourceTrigger=PropertyChanged}"/>
+                        </Grid>
+                        <CheckBox Margin="0,6,0,0" Content="Gráfico de variable al acecho" IsChecked="{Binding ModelLurking}"
+                                  ToolTip="Residuo acumulado frente a una covariable: muestra si falta esa covariable o si su forma (lineal, cuadrática) no es la adecuada."/>
+                        <ComboBox Margin="18,2,0,0" ItemsSource="{Binding LurkingCovariates}" SelectedItem="{Binding ModelLurkingCovariate}"
+                                  IsEnabled="{Binding ModelLurking}"/>
+                        <CheckBox Margin="0,6,0,0" Content="Envolvente de L inhomogénea del modelo" IsChecked="{Binding ModelEnvelope}"
+                                  ToolTip="Simula el modelo, lo vuelve a ajustar en cada simulación y compara L inhomogénea: dice si queda agregación o inhibición que el modelo no explica."/>
+                        <StackPanel Margin="18,2,0,0" IsEnabled="{Binding ModelEnvelope}">
+                            <ComboBox ItemsSource="{Binding EnvelopeTypes}" SelectedItem="{Binding ModelEnvelopeType}" DisplayMemberPath="Name"
+                                      ToolTip="La global usa el doble de simulaciones (la mitad estima la media de referencia)."/>
+                            <Grid Margin="0,4,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="12"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Simulaciones"/>
+                                    <TextBox Text="{Binding ModelEnvelopeSimulations, UpdateSourceTrigger=PropertyChanged}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Semilla (vacío = nueva)"/>
+                                    <TextBox Text="{Binding ModelSeed, UpdateSourceTrigger=PropertyChanged}"/>
+                                </StackPanel>
+                            </Grid>
+                            <CheckBox Margin="0,4,0,0" Content="Tests globales DCLF y MAD" IsChecked="{Binding ModelGlobalTests}"/>
+                        </StackPanel>
+                        <CheckBox Margin="0,6,0,0" Content="Guardar la tabla de coeficientes (PP_Modelo_Coeficientes)" IsChecked="{Binding ModelSaveTable}"/>
+                    </StackPanel>
+
+                    <!-- Comparación -->
+                    <StackPanel Visibility="{Binding IsModelCompare, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" FontSize="11"
+                                   Text="Ordena por AIC los modelos ajustados a la misma capa, ventana y selección, con pesos de Akaike y razón de verosimilitudes entre los anidados. La lista se guarda con el proyecto."/>
+                        <Button Style="{StaticResource RunButton}" Margin="0,6,0,0" Content="Vaciar la lista de modelos" Command="{Binding ClearModelsCommand}"/>
+                    </StackPanel>
+
+                    <!-- Simulación -->
+                    <StackPanel Visibility="{Binding IsModelSimulate, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Margin="0,6,0,0" Text="{Binding LastModelText}" TextWrapping="Wrap" FontSize="11"/>
+                        <Grid Margin="0,6,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="12"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Patrones simulados"/>
+                                <TextBox Text="{Binding ModelSimulations, UpdateSourceTrigger=PropertyChanged}"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="Semilla (vacío = nueva)"/>
+                                <TextBox Text="{Binding ModelSeed, UpdateSourceTrigger=PropertyChanged}"/>
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" FontSize="11"
+                                   Text="Crea PP_Simulacion en la geodatabase del proyecto (reemplaza la anterior), con el número de simulación y el tipo."/>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal">
+                        <Button Style="{StaticResource RunButton}" Content="{Binding ModelCommandText}" Command="{Binding ModelCommand}"/>
+                        <Button Style="{StaticResource RunButton}" Margin="8,10,0,0" Content="Cancelar" Command="{Binding CancelCommand}"
+                                Visibility="{Binding IsRunning, Converter={StaticResource BoolToVis}}"/>
+                    </StackPanel>
+
+                    <StackPanel Visibility="{Binding IsModelFit, Converter={StaticResource BoolToVis}}">
+                        <Border Margin="0,12,0,0" BorderThickness="1" BorderBrush="#40808080"
+                                Visibility="{Binding HasModelPlot, Converter={StaticResource BoolToVis}}">
+                            <local:FunctionPlot Data="{Binding ModelPlot}" Height="280" Foreground="{DynamicResource Esri_TextStyleDefaultBrush}"/>
+                        </Border>
+                        <Button Style="{StaticResource RunButton}" Margin="0,4,0,0" Content="Guardar gráfico como imagen…" Command="{Binding SaveModelPlotCommand}"
+                                Visibility="{Binding HasModelPlot, Converter={StaticResource BoolToVis}}"/>
                     </StackPanel>
                 </StackPanel>
             </TabItem>

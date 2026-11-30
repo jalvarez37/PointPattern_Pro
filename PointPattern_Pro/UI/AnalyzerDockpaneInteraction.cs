@@ -302,6 +302,8 @@ namespace PointPattern_Pro.UI
                                  + (path == null ? "" : $"; tabla {path}");
                 var exc = env == null ? Array.Empty<EnvelopeExcursion>() : InteractionReport.Excursions(env, kind);
                 var hints = InteractionReport.ModelingHints(f, correction, exc, dclf, mad);
+                RememberInteraction(PointLayer?.Layer?.URI, kind,
+                    InteractionReport.Conclusion(f, f[correction], env, exc, dclf, mad, data.Unit, 0.05), hints.Select(h => h.Text(data.Unit)));
                 if (hints.Count > 0)
                     summary += "; sugerencias (orientativas): " + string.Join(", ", hints.Select(h =>
                         h.Kind + (h.Distance is double d ? " ≈ " + d.ToString("G4", inv) : "")));
