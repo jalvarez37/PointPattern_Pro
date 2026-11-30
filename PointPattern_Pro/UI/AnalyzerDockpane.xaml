@@ -46,6 +46,10 @@
             <TextBlock Style="{StaticResource Label}" Text="Ventana de estudio"/>
             <ComboBox ItemsSource="{Binding WindowLayers}" SelectedItem="{Binding WindowLayer}" DisplayMemberPath="Name"
                       ToolTip="Una capa de polígonos, o una geometría envolvente mínima de los puntos (métodos de Minimum Bounding Geometry)."/>
+            <Border Margin="0,6,0,0" Padding="6,4" BorderThickness="3,0,0,0" BorderBrush="#E8A33D"
+                    Visibility="{Binding HasWindowWarning, Converter={StaticResource BoolToVis}}">
+                <TextBlock Text="{Binding WindowWarning}" TextWrapping="Wrap" FontSize="11"/>
+            </Border>
             <CheckBox Margin="0,4,0,0" Content="Mostrar la ventana calculada en el mapa" IsChecked="{Binding ShowWindowOnMap}"
                       ToolTip="Crea PP_Ventana en la geodatabase del proyecto cuando la ventana se calcula a partir de los puntos. Se reemplaza al cambiar."/>
             <Button Style="{StaticResource RunButton}" Content="Validar datos" Command="{Binding ValidateCommand}"/>

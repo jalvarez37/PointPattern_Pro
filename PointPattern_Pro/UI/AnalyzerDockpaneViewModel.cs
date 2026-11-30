@@ -139,8 +139,34 @@ namespace PointPattern_Pro.UI
         public LayerItem WindowLayer
         {
             get => _windowLayer;
-            set => SetProperty(ref _windowLayer, value);
+            set
+            {
+                SetProperty(ref _windowLayer, value);
+                NotifyPropertyChanged(nameof(WindowWarning));
+                NotifyPropertyChanged(nameof(HasWindowWarning));
+            }
         }
+
+        /// <summary>Advertencia que se muestra al elegir una ventana calculada a partir de los propios puntos.</summary>
+        public string WindowWarning
+        {
+            get
+            {
+                if (_windowLayer == null || _windowLayer.Layer != null) return "";
+                string tight = _windowLayer.Method switch
+                {
+                    BoundingMethod.ConvexHull => "La envolvente convexa es la ventana más ajustada a los puntos, así que es la que más sobrestima la intensidad.",
+                    BoundingMethod.RectangleByArea or BoundingMethod.RectangleByWidth => "El rectángulo mínimo toca los puntos extremos.",
+                    BoundingMethod.Circle => "El círculo mínimo toca los puntos extremos.",
+                    _ => "La extensión toca los puntos extremos.",
+                };
+                return "Atención: esta ventana se calcula a partir de los mismos puntos, por lo que su área es la mínima que los contiene. "
+                       + tight + " La intensidad λ tiende a salir sobrestimada y los tests pueden inclinarse hacia la regularidad cerca del borde. "
+                       + "Si conoce la región de estudio real, use una capa de polígonos.";
+            }
+        }
+
+        public bool HasWindowWarning => !string.IsNullOrEmpty(WindowWarning);
 
         private string _lastWindowKey;
 
