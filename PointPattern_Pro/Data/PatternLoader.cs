@@ -67,7 +67,7 @@ namespace PointPattern_Pro.Data
                 // Todos los puntos quedan dentro por construcción; los del borde no se descartan por redondeo.
                 var ring = BoundingGeometry.Ring(points, boundingMethod);
                 window = BoundingGeometry.Window(points, boundingMethod);
-                windowPolygon = PolygonBuilderEx.CreatePolygon(ring.Select(p => MapPointBuilderEx.CreateMapPoint(p.X, p.Y, sr)), sr);
+                windowPolygon = ArcPolygons.FromRing(ring, sr);
                 windowDescription = BoundingMethodName(boundingMethod);
                 pattern = new PointPattern(points, window);
                 discarded = 0;

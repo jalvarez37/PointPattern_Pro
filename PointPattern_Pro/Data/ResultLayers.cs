@@ -109,3 +109,26 @@ namespace PointPattern_Pro.Data
         }
     }
 }
+
+namespace PointPattern_Pro.Data
+{
+    internal static class ArcPolygons
+    {
+        /// <summary>
+        /// Polígono de ArcGIS a partir de un anillo del núcleo. ArcGIS exige anillos exteriores en sentido
+        /// horario (los antihorarios son huecos); las celdas y ventanas del núcleo vienen en sentido
+        /// antihorario, así que se invierten cuando hace falta. Sin esto, el recorte con la ventana
+        /// devolvía la parte de afuera en vez de la de adentro.
+        /// </summary>
+        public static ArcGIS.Core.Geometry.Polygon FromRing(System.Collections.Generic.IReadOnlyList<PointPatterns.Geometry.Point2D> ring,
+                                                             ArcGIS.Core.Geometry.SpatialReference sr)
+        {
+            double s = 0;
+            for (int i = 0, j = ring.Count - 1; i < ring.Count; j = i++) s += ring[j].X * ring[i].Y - ring[i].X * ring[j].Y;
+            var pts = System.Linq.Enumerable.ToList(System.Linq.Enumerable.Select(ring,
+                p => ArcGIS.Core.Geometry.MapPointBuilderEx.CreateMapPoint(p.X, p.Y, sr)));
+            if (s > 0) pts.Reverse(); // antihorario → horario
+            return ArcGIS.Core.Geometry.PolygonBuilderEx.CreatePolygon(pts, sr);
+        }
+    }
+}

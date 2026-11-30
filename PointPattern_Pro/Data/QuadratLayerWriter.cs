@@ -53,7 +53,7 @@ namespace PointPattern_Pro.Data
                         var parts = new List<Geometry>();
                         foreach (var ring in q.Parts)
                         {
-                            var cell = PolygonBuilderEx.CreatePolygon(ring.Select(p => MapPointBuilderEx.CreateMapPoint(p.X, p.Y, sr)), sr);
+                            var cell = ArcPolygons.FromRing(ring, sr);
                             var clipped = GeometryEngine.Instance.Intersection(data.WindowPolygon, cell, GeometryDimensionType.EsriGeometry2Dimension);
                             if (clipped != null && !clipped.IsEmpty) parts.Add(clipped);
                         }
