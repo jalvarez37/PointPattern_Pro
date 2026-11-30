@@ -239,6 +239,27 @@ namespace PointPattern_Pro.UI
         public IReadOnlyList<Choice<EdgeCorrection>> EdgeCorrections { get; }
         public IReadOnlyList<Choice<QuadratSizeRule>> QuadratRules { get; }
 
+        public IReadOnlyList<Choice<QuadratShape>> QuadratShapes { get; } = new[]
+        {
+            new Choice<QuadratShape>(QuadratShape.Square, "Cuadrados"),
+            new Choice<QuadratShape>(QuadratShape.Hexagon, "Hexágonos"),
+            new Choice<QuadratShape>(QuadratShape.Triangle, "Triángulos"),
+        };
+
+        private Choice<QuadratShape> _quadratShape;
+        public Choice<QuadratShape> QuadratShapeChoice
+        {
+            get => _quadratShape ??= QuadratShapes[0];
+            set
+            {
+                SetProperty(ref _quadratShape, value);
+                NotifyPropertyChanged(nameof(IsSquareQuadrat));
+            }
+        }
+
+        /// <summary>Las filas solo se eligen con cuadrados; con hexágonos y triángulos salen del tamaño de celda.</summary>
+        public bool IsSquareQuadrat => QuadratShapeChoice.Value == QuadratShape.Square;
+
         private Choice<QuadratSizeRule> _quadratRule;
         public Choice<QuadratSizeRule> QuadratRule
         {
@@ -463,7 +484,7 @@ namespace PointPattern_Pro.UI
 
         private string SuggestGrid(LoadedPattern d)
         {
-            var g = QuadratGrid.Suggest(d.Pattern, QuadratRule.Value);
+            var g = QuadratGrid.Suggest(d.Pattern, QuadratRule.Value, QuadratShapeChoice.Value);
             // Las cajas de texto se actualizan en el hilo de la interfaz.
             System.Windows.Application.Current?.Dispatcher.Invoke(() =>
             {
@@ -479,13 +500,15 @@ namespace PointPattern_Pro.UI
             IsRunning = true;
             try
             {
+                var shape = QuadratShapeChoice.Value;
                 int nx = ParseInt(QuadratColumns, "columnas");
-                int ny = ParseInt(QuadratRows, "filas");
+                int ny = shape == QuadratShape.Square ? ParseInt(QuadratRows, "filas") : 0;
                 var alternative = SelectedAlternative.Value;
                 var pointLayer = PointLayer?.Layer;
                 var data = await LoadAsync();
                 Status = "Calculando…";
-                var r = await Task.Run(() => QuadratTest.Compute(data.Pattern, nx, ny, alternative));
+                var r = await Task.Run(() => QuadratTest.Compute(data.Pattern, shape, nx, ny, alternative));
+                if (shape != QuadratShape.Square) QuadratRows = r.Rows.ToString(CultureInfo.CurrentCulture);
 
                 Status = "Creando la capa de cuadrantes…";
                 string path = await QuadratLayerWriter.WriteAndAddAsync(r, data, pointLayer);

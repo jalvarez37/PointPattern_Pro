@@ -1,10 +1,11 @@
-using ArcGIS.Core.CIM;
+﻿using ArcGIS.Core.CIM;
 using ArcGIS.Core.Data;
 using ArcGIS.Core.Geometry;
 using ArcGIS.Desktop.Framework.Threading.Tasks;
 using ArcGIS.Desktop.Mapping;
 using PointPatterns.Exploration;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using FieldDescription = ArcGIS.Core.Data.DDL.FieldDescription;
 using static PointPattern_Pro.Data.ResultLayers;
@@ -28,6 +29,7 @@ namespace PointPattern_Pro.Data
                 string u = data.Unit;
                 var fields = new List<FieldDescription>
                 {
+                    Field("Forma", FieldType.String, "Forma del cuadrante"),
                     Field("Fila", FieldType.Integer, "Fila"),
                     Field("Columna", FieldType.Integer, "Columna"),
                     Field("Observado", FieldType.Integer, "Puntos observados"),
@@ -37,6 +39,7 @@ namespace PointPattern_Pro.Data
                     Field("Area", FieldType.Double, $"Área dentro de la ventana ({u}²)"),
                     Field(IntensityField, FieldType.Double, $"Intensidad observada (puntos/{u}²)"),
                     Field("Intens_esp", FieldType.Double, $"Intensidad esperada (puntos/{u}²)"),
+                    Field("Fusionadas", FieldType.Integer, "Celdas del borde fusionadas"),
                 };
 
                 string output = Replace(FeatureClassName, GeometryType.Polygon, sr, fields, fc =>
@@ -46,11 +49,20 @@ namespace PointPattern_Pro.Data
                     using var cursor = fc.CreateInsertCursor();
                     foreach (var q in result.Quadrats)
                     {
-                        var e = EnvelopeBuilderEx.CreateEnvelope(q.Bounds.MinX, q.Bounds.MinY, q.Bounds.MaxX, q.Bounds.MaxY, sr);
-                        var shape = GeometryEngine.Instance.Clip(data.WindowPolygon, e) as Polygon;
-                        if (shape == null || shape.IsEmpty) shape = PolygonBuilderEx.CreatePolygon(e, sr);
+                        // Cada parte del cuadrante (más de una si se le fusionaron astillas) recortada a la ventana.
+                        var parts = new List<Geometry>();
+                        foreach (var ring in q.Parts)
+                        {
+                            var cell = PolygonBuilderEx.CreatePolygon(ring.Select(p => MapPointBuilderEx.CreateMapPoint(p.X, p.Y, sr)), sr);
+                            var clipped = GeometryEngine.Instance.Intersection(data.WindowPolygon, cell, GeometryDimensionType.EsriGeometry2Dimension);
+                            if (clipped != null && !clipped.IsEmpty) parts.Add(clipped);
+                        }
+                        var shape = (parts.Count == 1 ? parts[0] : parts.Count > 1 ? GeometryEngine.Instance.Union(parts) : null) as Polygon;
+                        if (shape == null || shape.IsEmpty) continue;
                         double residual = q.PearsonResidual;
                         buffer[shapeField] = shape;
+                        buffer["Forma"] = ExplorationReport.ShapeName(result.Shape);
+                        buffer["Fusionadas"] = q.MergedCells;
                         buffer["Fila"] = q.Row + 1;
                         buffer["Columna"] = q.Column + 1;
                         buffer["Observado"] = q.Observed;

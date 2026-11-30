@@ -1,4 +1,4 @@
-using PointPatterns.Geometry;
+﻿using PointPatterns.Geometry;
 
 namespace PointPatterns.Exploration;
 
@@ -24,7 +24,8 @@ public sealed record QuadratGridSuggestion(
     double MeanExpected,
     double ShareBelowFive,
     QuadratSizeRule Rule,
-    bool MeetsChiSquaredRule);
+    bool MeetsChiSquaredRule,
+    QuadratShape Shape = QuadratShape.Square);
 
 /// <summary>Elección de filas y columnas con cuadrantes lo más cuadrados posible.</summary>
 public static class QuadratGrid
@@ -32,12 +33,13 @@ public static class QuadratGrid
     /// <summary>Máximo de cuadrantes que se evalúan en una grilla candidata.</summary>
     private const int MaxCells = 40_000;
 
-    public static QuadratGridSuggestion Suggest(PointPattern pattern, QuadratSizeRule rule)
+    public static QuadratGridSuggestion Suggest(PointPattern pattern, QuadratSizeRule rule, QuadratShape shape = QuadratShape.Square)
     {
         ArgumentNullException.ThrowIfNull(pattern);
         int n = pattern.Count;
         if (n < 2) throw new InvalidOperationException("Se necesitan al menos 2 puntos.");
         var b = pattern.Window.Bounds;
+        if (shape != QuadratShape.Square) return SuggestTiled(pattern, rule, shape);
 
         if (rule == QuadratSizeRule.TwiceMeanArea)
         {
@@ -108,6 +110,53 @@ public static class QuadratGrid
         double below5 = areas.Count(a => a * n / total < 5) / (double)areas.Count;
         bool ok = areas.Count >= 2 && min >= 1 && below5 <= 0.2;
         return new QuadratGridSuggestion(nx, ny, areas.Count, min, mean, below5, rule, ok);
+    }
+
+    /// <summary>
+    /// Hexágonos o triángulos: el tamaño de celda se fija con el número de columnas, así que se busca
+    /// ese número con los mismos criterios que para los cuadrados.
+    /// </summary>
+    private static QuadratGridSuggestion SuggestTiled(PointPattern pattern, QuadratSizeRule rule, QuadratShape shape)
+    {
+        int n = pattern.Count;
+        var b = pattern.Window.Bounds;
+        if (rule == QuadratSizeRule.TwiceMeanArea)
+        {
+            double side = Tessellation.SideForArea(shape, 2 * pattern.Window.Area / n);
+            int cols = Math.Max(1, (int)Math.Round(b.Width / Tessellation.ColumnWidth(shape, side)));
+            var s = EvaluateTiled(pattern, shape, cols, rule);
+            while (s.QuadratsInWindow < 2) s = EvaluateTiled(pattern, shape, ++cols, rule);
+            return s;
+        }
+
+        QuadratGridSuggestion? best = null, fallback = null;
+        for (int cols = 1; cols <= 2000; cols++)
+        {
+            var s = EvaluateTiled(pattern, shape, cols, rule);
+            if (s.QuadratsInWindow > Math.Min(MaxCells, 4L * n)) break;
+            if (s.QuadratsInWindow < 2) continue;
+            fallback ??= s;
+            if (s.MeetsChiSquaredRule && (best is null || s.QuadratsInWindow > best.QuadratsInWindow)) best = s;
+        }
+        return best ?? fallback ?? EvaluateTiled(pattern, shape, 2, rule);
+    }
+
+    /// <summary>Conteos esperados bajo CSR de una teselación de hexágonos o triángulos con <paramref name="columns"/> columnas.</summary>
+    public static QuadratGridSuggestion EvaluateTiled(PointPattern pattern, QuadratShape shape, int columns, QuadratSizeRule rule)
+    {
+        var tiles = Tessellation.Cells(pattern.Window.Bounds, shape, columns, 0);
+        var cellAreas = tiles.Select(t => pattern.Window.IntersectionArea(t.Polygon)).ToArray();
+        var groups = Tessellation.Group(tiles, cellAreas, mergeSlivers: true);
+        var areas = groups.Select(g => g.Area).ToList();
+        int rows = groups.Select(g => tiles[g.Host].Row).Distinct().Count();
+        if (areas.Count == 0)
+            return new QuadratGridSuggestion(columns, rows, 0, double.NaN, double.NaN, double.NaN, rule, false, shape);
+        double total = areas.Sum();
+        int n = pattern.Count;
+        double min = areas.Min() * n / total;
+        double below5 = areas.Count(a => a * n / total < 5) / (double)areas.Count;
+        bool ok = areas.Count >= 2 && min >= 1 && below5 <= 0.2;
+        return new QuadratGridSuggestion(columns, rows, areas.Count, min, (double)n / areas.Count, below5, rule, ok, shape);
     }
 
     private static (int, int) Shrink(int nx, int ny)

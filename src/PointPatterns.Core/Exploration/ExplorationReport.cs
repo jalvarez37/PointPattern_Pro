@@ -68,7 +68,13 @@ public static class ExplorationReport
     public static string Quadrats(QuadratTestResult r)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"TEST DE CUADRANTES ({r.Columns} × {r.Rows}, {r.Quadrats.Count} cuadrantes dentro de la ventana)");
+        string grid = r.Shape == QuadratShape.Square
+            ? $"{r.Columns} × {r.Rows}"
+            : $"{ShapeName(r.Shape)}, {r.Columns} columnas y {r.Rows} filas";
+        sb.AppendLine($"TEST DE CUADRANTES ({grid}, {r.Quadrats.Count} cuadrantes dentro de la ventana)");
+        int merged = r.Quadrats.Sum(q => q.MergedCells);
+        if (merged > 0)
+            sb.AppendLine($"  {merged} celdas del borde con menos de la mitad de su área dentro de la ventana se fusionaron con su vecina.");
         sb.AppendLine($"  χ² de Pearson = {N(r.ChiSquared, "0.000")}   gl = {r.DegreesOfFreedom}   p ({AlternativeText(r.Alternative)}) = {PValue(r.PValue)}");
         sb.AppendLine($"  Varianza/media = {N(r.VarianceMeanRatio, "0.000")}   Índice de Morisita = {N(r.MorisitaIndex, "0.000")}");
         sb.AppendLine($"  → {r.Interpretation()}");
@@ -81,10 +87,19 @@ public static class ExplorationReport
         return sb.ToString();
     }
 
+    public static string ShapeName(QuadratShape s) => s switch
+    {
+        QuadratShape.Hexagon => "hexágonos",
+        QuadratShape.Triangle => "triángulos",
+        _ => "cuadrados",
+    };
+
     public static string QuadratGrid(QuadratGridSuggestion g, int n)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"GRILLA SUGERIDA: {g.Columns} columnas × {g.Rows} filas ({g.QuadratsInWindow} cuadrantes dentro de la ventana, n = {n})");
+        sb.AppendLine($"GRILLA SUGERIDA ({ShapeName(g.Shape)}): {g.Columns} columnas × {g.Rows} filas ({g.QuadratsInWindow} cuadrantes dentro de la ventana, n = {n})");
+        if (g.Shape != QuadratShape.Square)
+            sb.AppendLine("  Con hexágonos y triángulos el número de columnas fija el tamaño de celda; las filas salen solas.");
         if (g.Rule == QuadratSizeRule.ChiSquaredValidity)
             sb.AppendLine("  Criterio: la grilla más fina con χ² fiable (Cochran: ningún esperado < 1 y como mucho 20 % < 5).");
         else

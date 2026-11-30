@@ -1,4 +1,4 @@
-namespace PointPatterns.Geometry;
+﻿namespace PointPatterns.Geometry;
 
 /// <summary>
 /// Ventana de estudio W: un polígono, posiblemente con varias partes y huecos.
@@ -130,6 +130,35 @@ public sealed class Window
         foreach (var ring in _rings)
             total += SignedArea(ClipToRect(ring, rect));
         return Math.Max(0.0, total * _orientation);
+    }
+
+    /// <summary>Área de la intersección de la ventana con un polígono convexo (hexágono, triángulo…).</summary>
+    public double IntersectionArea(IReadOnlyList<Point2D> convex)
+    {
+        var clip = SignedArea(convex) >= 0 ? convex.ToArray() : convex.Reverse().ToArray();
+        double total = 0;
+        foreach (var ring in _rings)
+        {
+            var output = new List<Point2D>(ring);
+            for (int k = 0; k < clip.Length && output.Count > 0; k++)
+            {
+                var a = clip[k];
+                var b = clip[(k + 1) % clip.Length];
+                output = ClipEdge(output, p => (b.X - a.X) * (p.Y - a.Y) - (b.Y - a.Y) * (p.X - a.X) >= 0,
+                                  (p, q) => IntersectLine(p, q, a, b));
+            }
+            total += SignedArea(output);
+        }
+        return Math.Max(0.0, total * _orientation);
+    }
+
+    private static Point2D IntersectLine(Point2D p, Point2D q, Point2D a, Point2D b)
+    {
+        double dx = b.X - a.X, dy = b.Y - a.Y;
+        double fp = dx * (p.Y - a.Y) - dy * (p.X - a.X);
+        double fq = dx * (q.Y - a.Y) - dy * (q.X - a.X);
+        double t = fp / (fp - fq);
+        return new Point2D(p.X + t * (q.X - p.X), p.Y + t * (q.Y - p.Y));
     }
 
     /// <summary>Diámetro: mayor distancia entre dos vértices de la ventana.</summary>

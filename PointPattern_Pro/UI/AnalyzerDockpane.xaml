@@ -73,6 +73,9 @@
                 <StackPanel Margin="6">
                     <TextBlock TextWrapping="Wrap"
                                Text="Cuenta puntos en una grilla sobre la ventana, aplica el test χ² de Pearson frente a CSR y agrega los cuadrantes al mapa."/>
+                    <TextBlock Style="{StaticResource Label}" Text="Forma del cuadrante"/>
+                    <ComboBox ItemsSource="{Binding QuadratShapes}" SelectedItem="{Binding QuadratShapeChoice}" DisplayMemberPath="Name"
+                              ToolTip="Con hexágonos y triángulos, las celdas del borde con menos de la mitad de su área dentro de la ventana se fusionan con su vecina."/>
                     <Grid Margin="0,6,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -85,13 +88,14 @@
                         </StackPanel>
                         <StackPanel Grid.Column="2">
                             <TextBlock Text="Filas"/>
-                            <TextBox Text="{Binding QuadratRows, UpdateSourceTrigger=PropertyChanged}"/>
+                            <TextBox Text="{Binding QuadratRows, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsSquareQuadrat}"
+                                     ToolTip="Con hexágonos y triángulos las filas salen del tamaño de celda (se muestran después de calcular)."/>
                         </StackPanel>
                     </Grid>
                     <TextBlock Style="{StaticResource Label}" Text="Criterio para la grilla óptima"/>
                     <ComboBox ItemsSource="{Binding QuadratRules}" SelectedItem="{Binding QuadratRule}" DisplayMemberPath="Name"/>
                     <Button Style="{StaticResource RunButton}" Content="Calcular filas y columnas óptimas" Command="{Binding SuggestGridCommand}"
-                            ToolTip="Rellena Columnas y Filas con cuadrantes casi cuadrados según el criterio elegido."/>
+                            ToolTip="Rellena Columnas y Filas según el criterio elegido y la forma del cuadrante."/>
                     <TextBlock Style="{StaticResource Label}" Text="Hipótesis alternativa"/>
                     <ComboBox ItemsSource="{Binding Alternatives}" SelectedItem="{Binding SelectedAlternative}" DisplayMemberPath="Name"/>
                     <Button Style="{StaticResource RunButton}" Content="Calcular y agregar capa al mapa" Command="{Binding QuadratCommand}"

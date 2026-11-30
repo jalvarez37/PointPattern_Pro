@@ -1,4 +1,4 @@
-using PointPatterns.Exploration;
+﻿using PointPatterns.Exploration;
 using PointPatterns.Statistics;
 
 namespace PointPatterns.Tests;
@@ -288,5 +288,51 @@ public class QuadratGridTests
         var s = QuadratGrid.Suggest(UniformSquare(6), QuadratSizeRule.ChiSquaredValidity);
         Assert.False(s.MeetsChiSquaredRule);
         Assert.True(s.QuadratsInWindow >= 2);
+    }
+
+    [Theory]
+    [InlineData(QuadratShape.Hexagon)]
+    [InlineData(QuadratShape.Triangle)]
+    public void TiledQuadrats_CoverTheWindowAndCountEveryPoint(QuadratShape shape)
+    {
+        var x = UniformSquare(500, 11);
+        foreach (int cols in new[] { 3, 5, 9 })
+        {
+            var r = QuadratTest.Compute(x, shape, cols, 0);
+            Assert.Equal(1.0, r.Quadrats.Sum(q => q.Area), 9);          // la teselación cubre W sin huecos ni solapes
+            Assert.Equal(500, r.Quadrats.Sum(q => q.Observed));          // cada punto en una sola celda
+            Assert.Equal(500, r.Quadrats.Sum(q => q.Expected), 9);
+            Assert.Equal(shape, r.Shape);
+        }
+    }
+
+    [Fact]
+    public void TiledQuadrats_WorkOnIrregularWindow()
+    {
+        var f = SpatstatFixture.Load("letterR_uniform");
+        var x = f.ToPattern();
+        var r = QuadratTest.Compute(x, QuadratShape.Hexagon, 5, 0);
+        Assert.Equal(x.Window.Area, r.Quadrats.Sum(q => q.Area), 6);
+        Assert.Equal(x.Count, r.Quadrats.Sum(q => q.Observed));
+    }
+
+    [Theory]
+    [InlineData(QuadratShape.Hexagon)]
+    [InlineData(QuadratShape.Triangle)]
+    public void TiledSuggestion_MeetsCochranAndIsTheFinest(QuadratShape shape)
+    {
+        var x = UniformSquare(400, 5);
+        var s = QuadratGrid.Suggest(x, QuadratSizeRule.ChiSquaredValidity, shape);
+        Assert.True(s.MeetsChiSquaredRule);
+        Assert.Equal(shape, s.Shape);
+        var finer = QuadratGrid.EvaluateTiled(x, shape, s.Columns + 1, QuadratSizeRule.ChiSquaredValidity);
+        Assert.True(!finer.MeetsChiSquaredRule || finer.QuadratsInWindow <= s.QuadratsInWindow);
+    }
+
+    [Fact]
+    public void TiledSuggestion_TwiceMeanAreaGivesAboutTwoPointsPerCell()
+    {
+        var s = QuadratGrid.Suggest(UniformSquare(400, 5), QuadratSizeRule.TwiceMeanArea, QuadratShape.Hexagon);
+        Assert.InRange(s.MeanExpected, 1.4, 2.8); // las celdas recortadas del borde bajan la media
     }
 }
