@@ -425,3 +425,40 @@ public class SilvermanArcGisTests
         Assert.Equal(0.9 * Math.Sqrt(1 / Math.Log(2)) * s.MedianDistance * Math.Pow(10, -0.2), s.SearchRadius, 12);
     }
 }
+
+public class PopulationFieldTests
+{
+    private static (PointPattern Weighted, double[] W, PointPattern Repeated) Patterns()
+    {
+        var rnd = new Random(21);
+        var pts = Enumerable.Range(0, 30).Select(_ => new PointPatterns.Geometry.Point2D(rnd.NextDouble() * 10, rnd.NextDouble() * 6)).ToArray();
+        var w = pts.Select((_, i) => (double)(1 + i % 3)).ToArray(); // pesos enteros 1, 2, 3
+        var win = PointPatterns.Geometry.Window.Rectangle(0, 10, 0, 6);
+        var repeated = pts.SelectMany((p, i) => Enumerable.Repeat(p, (int)w[i])).ToArray();
+        return (new PointPattern(pts, win), w, new PointPattern(repeated, win));
+    }
+
+    [Theory]
+    [InlineData(KernelType.Quartic, EdgeCorrection.Uniform)]
+    [InlineData(KernelType.Gaussian, EdgeCorrection.Diggle)]
+    [InlineData(KernelType.Epanechnikov, EdgeCorrection.None)]
+    public void IntegerPopulation_EqualsRepeatingPoints(KernelType kernel, EdgeCorrection edge)
+    {
+        var (x, w, rep) = Patterns();
+        var o = new KernelOptions(0.8, kernel, edge);
+        var a = KernelDensity.OnGrid(x, o, 25, 15, population: w);
+        var b = KernelDensity.OnGrid(rep, o, 25, 15);
+        Tol.AllClose(b.Values, a.Values, 1e-12, "densidad");
+    }
+
+    [Fact]
+    public void Silverman_WithPopulationUsesItsSumAndWeights()
+    {
+        var (x, w, rep) = Patterns();
+        var a = Bandwidth.SilvermanArcGis(x, w);
+        var b = Bandwidth.SilvermanArcGis(rep);
+        Assert.Equal(b.StandardDistance, a.StandardDistance, 10);
+        Assert.Equal(b.MedianDistance, a.MedianDistance, 10); // total 60: mediana ponderada = el dato 30.º, como el par central sin ponderar si coinciden
+        Assert.Equal(0.9 * Math.Min(a.StandardDistance, Math.Sqrt(1 / Math.Log(2)) * a.MedianDistance) * Math.Pow(w.Sum(), -0.2), a.SearchRadius, 12);
+    }
+}

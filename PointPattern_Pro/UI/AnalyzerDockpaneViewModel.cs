@@ -138,7 +138,43 @@ namespace PointPattern_Pro.UI
         public LayerItem PointLayer
         {
             get => _pointLayer;
-            set => SetProperty(ref _pointLayer, value);
+            set
+            {
+                SetProperty(ref _pointLayer, value);
+                _ = RefreshPopulationFieldsAsync(value?.Layer);
+            }
+        }
+
+        private const string NoPopulation = "(ninguno: cada punto cuenta 1)";
+
+        /// <summary>Campos numéricos de la capa de puntos para usar como población (el primero es «ninguno»).</summary>
+        public ObservableCollection<string> PopulationFields { get; } = new() { NoPopulation };
+
+        private string _populationField = NoPopulation;
+        public string PopulationField
+        {
+            get => _populationField;
+            set => SetProperty(ref _populationField, value ?? NoPopulation);
+        }
+
+        private string SelectedPopulationField => _populationField == NoPopulation ? null : _populationField;
+
+        private async Task RefreshPopulationFieldsAsync(FeatureLayer layer)
+        {
+            string previous = _populationField;
+            List<string> fields;
+            try
+            {
+                fields = layer == null ? new List<string>() : await QueuedTask.Run(() => PatternLoader.NumericFields(layer));
+            }
+            catch (Exception)
+            {
+                fields = new List<string>();
+            }
+            PopulationFields.Clear();
+            PopulationFields.Add(NoPopulation);
+            foreach (var f in fields) PopulationFields.Add(f);
+            PopulationField = PopulationFields.Contains(previous) ? previous : NoPopulation;
         }
 
         private LayerItem _windowLayer;
@@ -378,14 +414,16 @@ namespace PointPattern_Pro.UI
 
         #region Ejecución
 
-        private async Task<LoadedPattern> LoadAsync()
+        /// <param name="usePopulation">Solo la densidad kernel usa el campo de población.</param>
+        private async Task<LoadedPattern> LoadAsync(bool usePopulation = false)
         {
             Status = "Leyendo capas…";
             var pointLayer = PointLayer?.Layer;
             var windowLayer = WindowLayer?.Layer;
             var method = WindowLayer?.Method ?? BoundingMethod.Envelope;
             bool selectedOnly = SelectedOnly;
-            var data = await QueuedTask.Run(() => PatternLoader.Load(pointLayer, windowLayer, method, selectedOnly));
+            string population = usePopulation ? SelectedPopulationField : null;
+            var data = await QueuedTask.Run(() => PatternLoader.Load(pointLayer, windowLayer, method, selectedOnly, population));
 
             // La ventana calculada con Minimum Bounding Geometry se muestra en el mapa (PP_Ventana),
             // solo cuando cambia: otro método, otra capa de puntos u otra selección.
@@ -540,7 +578,7 @@ namespace PointPattern_Pro.UI
             IsRunning = true;
             try
             {
-                var data = await LoadAsync();
+                var data = await LoadAsync(usePopulation: true);
                 var x = data.Pattern;
                 var kernel = Kernel.Value;
                 var method = BandwidthMethodChoice.Value;
@@ -567,7 +605,7 @@ namespace PointPattern_Pro.UI
                             bwNote = "manual";
                             break;
                         case BandwidthMethod.SilvermanArcGis:
-                            var sv = Bandwidth.SilvermanArcGis(x);
+                            var sv = Bandwidth.SilvermanArcGis(x, data.Population);
                             sigma = sv.Sigma;
                             string u = data.Unit;
                             bwNote = "regla de Silverman de ArcGIS: radio de búsqueda "
@@ -585,14 +623,19 @@ namespace PointPattern_Pro.UI
                     var opts = new KernelOptions(sigma, kernel, edge);
                     var b = x.Window.Bounds;
                     double cellSize = cell ?? Math.Max(b.Width, b.Height) / 250.0;
-                    return (opts, KernelDensity.OnSquareGrid(x, opts, cellSize), bwNote);
+                    return (opts, KernelDensity.OnSquareGrid(x, opts, cellSize, population: data.Population), bwNote);
                 });
 
                 Status = "Guardando el ráster…";
                 string name = "Densidad_kernel_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
                 string path = await DensityRasterWriter.WriteAndAddAsync(grid, data.SpatialReference, name);
 
-                Results = Header(data) + ExplorationReport.Kernel(options, grid, data.Unit, note)
+                string popNote = data.Population == null ? "" :
+                    (data.NullPopulation > 0 ? $"  {data.NullPopulation} entidades con «{data.PopulationField}» nulo cuentan 0." + Environment.NewLine : "")
+                    + (method is BandwidthMethod.Scott or BandwidthMethod.LikelihoodCrossValidation
+                        ? "  Nota: el ancho de banda de Scott y el de validación cruzada no usan la población; el de Silverman sí." + Environment.NewLine
+                        : "");
+                Results = Header(data) + ExplorationReport.Kernel(options, grid, data.Unit, note, data.PopulationField) + popNote
                           + $"  Ráster: {path}" + Environment.NewLine;
                 if (manualSigma == null) Sigma = options.Sigma.ToString("G6", CultureInfo.CurrentCulture);
                 Status = "Listo. La superficie se agregó al mapa.";

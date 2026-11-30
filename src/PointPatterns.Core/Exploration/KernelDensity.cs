@@ -217,14 +217,17 @@ public static class KernelDensity
     }
 
     /// <summary>Superficie de intensidad en una grilla de <paramref name="columns"/> × <paramref name="rows"/> sobre el rectángulo envolvente de la ventana.</summary>
-    public static DensityGrid OnGrid(PointPattern pattern, KernelOptions options, int columns, int rows, CancellationToken cancel = default) =>
-        OnGrid(pattern, options, pattern.Window.Bounds, columns, rows, cancel);
+    public static DensityGrid OnGrid(PointPattern pattern, KernelOptions options, int columns, int rows, CancellationToken cancel = default,
+                                     IReadOnlyList<double>? population = null) =>
+        OnGrid(pattern, options, pattern.Window.Bounds, columns, rows, cancel, population);
 
     /// <summary>
     /// Superficie de intensidad en una grilla de celdas cuadradas de lado <paramref name="cellSize"/>, anclada en la
     /// esquina inferior izquierda de la ventana (la extensión puede sobrepasar la ventana por menos de una celda).
     /// </summary>
-    public static DensityGrid OnSquareGrid(PointPattern pattern, KernelOptions options, double cellSize, CancellationToken cancel = default)
+    /// <param name="population">Peso de cada punto (campo de población, como en Kernel Density de ArcGIS); null = 1.</param>
+    public static DensityGrid OnSquareGrid(PointPattern pattern, KernelOptions options, double cellSize, CancellationToken cancel = default,
+                                           IReadOnlyList<double>? population = null)
     {
         if (!(cellSize > 0)) throw new ArgumentException("El tamaño de celda debe ser positivo.");
         var b = pattern.Window.Bounds;
@@ -232,13 +235,17 @@ public static class KernelDensity
         int rows = Math.Max(2, (int)Math.Ceiling(b.Height / cellSize));
         if ((long)cols * rows > 25_000_000) throw new ArgumentException("La grilla supera 25 millones de celdas; aumente el tamaño de celda.");
         var ext = new Envelope(b.MinX, b.MinY, b.MinX + cols * cellSize, b.MinY + rows * cellSize);
-        return OnGrid(pattern, options, ext, cols, rows, cancel);
+        return OnGrid(pattern, options, ext, cols, rows, cancel, population);
     }
 
     /// <summary>Superficie de intensidad en una grilla de <paramref name="columns"/> × <paramref name="rows"/> sobre <paramref name="ext"/>.</summary>
-    public static DensityGrid OnGrid(PointPattern pattern, KernelOptions options, Envelope ext, int columns, int rows, CancellationToken cancel = default)
+    /// <param name="population">Peso de cada punto (campo de población); null = 1. La superficie integra Σ población.</param>
+    public static DensityGrid OnGrid(PointPattern pattern, KernelOptions options, Envelope ext, int columns, int rows, CancellationToken cancel = default,
+                                     IReadOnlyList<double>? population = null)
     {
         if (columns < 2 || rows < 2) throw new ArgumentException("La grilla debe tener al menos 2 × 2 celdas.");
+        if (population != null && population.Count != pattern.Count)
+            throw new ArgumentException("Hace falta un valor de población por punto.");
         var w = pattern.Window;
         double cw = ext.Width / columns, ch = ext.Height / rows;
         var pts = pattern.Points;
@@ -266,7 +273,7 @@ public static class KernelDensity
                 double s = 0;
                 tree.Radius(u, cutoff, (j, d2) =>
                 {
-                    double wj = weights?[j] ?? 1;
+                    double wj = (weights?[j] ?? 1) * (population?[j] ?? 1);
                     s += wj * Kernel(options.Kernel, options.Sigma, pts[j].X - u.X, pts[j].Y - u.Y);
                 });
                 values[k] = s;
@@ -446,14 +453,49 @@ public static class Bandwidth
     /// kernel cuártico de ArcGIS, así que el σ equivalente (desviación estándar por coordenada) es radio/√8:
     /// con el kernel cuártico del add-in la superficie es la misma que la de ArcGIS.
     /// </summary>
-    public static SilvermanBandwidth SilvermanArcGis(PointPattern pattern)
+    /// <param name="population">
+    /// Campo de población opcional: como en ArcGIS, el centro medio, la distancia estándar y la mediana se
+    /// ponderan por él, y n pasa a ser la suma de la población.
+    /// </param>
+    public static SilvermanBandwidth SilvermanArcGis(PointPattern pattern, IReadOnlyList<double>? population = null)
     {
-        int n = pattern.Count;
-        if (n < 2) throw new InvalidOperationException("Se necesitan al menos 2 puntos.");
-        double mx = pattern.Points.Average(p => p.X), my = pattern.Points.Average(p => p.Y);
-        var d = pattern.Points.Select(p => Math.Sqrt((p.X - mx) * (p.X - mx) + (p.Y - my) * (p.Y - my))).OrderBy(v => v).ToArray();
-        double sd = Math.Sqrt(pattern.Points.Sum(p => (p.X - mx) * (p.X - mx) + (p.Y - my) * (p.Y - my)) / n);
-        double dm = n % 2 == 1 ? d[n / 2] : 0.5 * (d[n / 2 - 1] + d[n / 2]);
+        int count = pattern.Count;
+        if (count < 2) throw new InvalidOperationException("Se necesitan al menos 2 puntos.");
+        var pts = pattern.Points;
+        var w = population ?? Enumerable.Repeat(1.0, count).ToArray();
+        if (w.Count != count) throw new ArgumentException("Hace falta un valor de población por punto.");
+        double n = w.Sum();
+        if (!(n > 0)) throw new InvalidOperationException("La suma del campo de población debe ser positiva.");
+
+        double mx = 0, my = 0;
+        for (int i = 0; i < count; i++) { mx += w[i] * pts[i].X; my += w[i] * pts[i].Y; }
+        mx /= n; my /= n;
+        var d = new (double D, double W)[count];
+        double ss = 0;
+        for (int i = 0; i < count; i++)
+        {
+            double dx = pts[i].X - mx, dy = pts[i].Y - my;
+            d[i] = (Math.Sqrt(dx * dx + dy * dy), w[i]);
+            ss += w[i] * (dx * dx + dy * dy);
+        }
+        Array.Sort(d, (a, b) => a.D.CompareTo(b.D));
+        double sd = Math.Sqrt(ss / n);
+        double dm;
+        if (population == null)
+        {
+            dm = count % 2 == 1 ? d[count / 2].D : 0.5 * (d[count / 2 - 1].D + d[count / 2].D);
+        }
+        else
+        {
+            // Mediana ponderada: la menor distancia cuyo peso acumulado alcanza la mitad del total.
+            double acc = 0;
+            dm = d[^1].D;
+            foreach (var (dist, wt) in d)
+            {
+                acc += wt;
+                if (acc >= n / 2) { dm = dist; break; }
+            }
+        }
         double radius = 0.9 * Math.Min(sd, Math.Sqrt(1 / Math.Log(2)) * dm) * Math.Pow(n, -0.2);
         if (!(radius > 0)) throw new InvalidOperationException("Todos los puntos coinciden: no se puede calcular el radio.");
         return new SilvermanBandwidth(radius, radius / Math.Sqrt(8), sd, dm);

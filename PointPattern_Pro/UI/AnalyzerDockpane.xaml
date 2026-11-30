@@ -106,6 +106,9 @@
                 <StackPanel Margin="6">
                     <TextBlock TextWrapping="Wrap"
                                Text="Estima la intensidad λ(u) y la agrega al mapa como ráster en la geodatabase del proyecto."/>
+                    <TextBlock Style="{StaticResource Label}" Text="Campo de población (opcional)"/>
+                    <ComboBox ItemsSource="{Binding PopulationFields}" SelectedItem="{Binding PopulationField}"
+                              ToolTip="Como en Kernel Density de ArcGIS: cada punto pesa según el valor del campo, y en la regla de Silverman n es la suma del campo."/>
                     <TextBlock Style="{StaticResource Label}" Text="Kernel"/>
                     <ComboBox ItemsSource="{Binding Kernels}" SelectedItem="{Binding Kernel}" DisplayMemberPath="Name"/>
                     <TextBlock Style="{StaticResource Label}" Text="Ancho de banda σ (desviación estándar del kernel)"/>

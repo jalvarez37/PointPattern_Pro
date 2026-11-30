@@ -113,7 +113,7 @@ public static class ExplorationReport
         return sb.ToString();
     }
 
-    public static string Kernel(KernelOptions o, DensityGrid g, string unit, string? bandwidthNote)
+    public static string Kernel(KernelOptions o, DensityGrid g, string unit, string? bandwidthNote, string? populationField = null)
     {
         double min = double.PositiveInfinity, max = double.NegativeInfinity;
         foreach (var v in g.Values)
@@ -138,7 +138,10 @@ public static class ExplorationReport
         };
         sb.AppendLine($"  Corrección de borde: {edge}");
         sb.AppendLine($"  Grilla: {g.Columns} × {g.Rows} celdas de {N(g.CellWidth)} {unit}");
-        sb.AppendLine($"  λ(u) entre {N(min)} y {N(max)} puntos por {unit}²   (integral ≈ {N(g.Integral(), "0.0")} puntos)");
+        if (populationField is null)
+            sb.AppendLine($"  λ(u) entre {N(min)} y {N(max)} puntos por {unit}²   (integral ≈ {N(g.Integral(), "0.0")} puntos)");
+        else
+            sb.AppendLine($"  Cada punto pesa según el campo «{populationField}». Densidad entre {N(min)} y {N(max)} por {unit}²   (integral ≈ {N(g.Integral(), "0.0")}, la población total)");
         return sb.ToString();
     }
 }
