@@ -100,3 +100,79 @@ public class SpecialFunctionTests
     public void ChiSquaredUpper_KnownValues(double x, double df, double expected) =>
         Tol.Close(expected, SpecialFunctions.ChiSquaredUpper(x, df), 1e-9, "χ²");
 }
+
+public class BoundingGeometryTests
+{
+    private static readonly PointPatterns.Geometry.Point2D[] Diamond =
+    {
+        new(0, 0), new(2, 2), new(4, 0), new(2, -2), new(2, 0), new(1, 0.5),
+    };
+
+    private static double Area(IReadOnlyList<PointPatterns.Geometry.Point2D> r)
+    {
+        double s = 0;
+        for (int i = 0, j = r.Count - 1; i < r.Count; j = i++) s += r[j].X * r[i].Y - r[i].X * r[j].Y;
+        return Math.Abs(s / 2);
+    }
+
+    [Fact]
+    public void ConvexHull_KeepsOnlyExtremePoints()
+    {
+        var h = PointPatterns.Geometry.BoundingGeometry.ConvexHull(Diamond);
+        Assert.Equal(4, h.Count);
+        Assert.Equal(8, Area(h), 9);
+    }
+
+    [Fact]
+    public void RectangleByArea_OfDiamondIsTheRotatedSquare()
+    {
+        // El rombo es un cuadrado girado 45°: su rectángulo mínimo es él mismo (área 8), no la extensión (área 16).
+        var r = PointPatterns.Geometry.BoundingGeometry.MinimumRectangle(Diamond, byArea: true);
+        Assert.Equal(8, Area(r), 9);
+    }
+
+    [Fact]
+    public void RectangleByWidth_MinimisesTheShortSide()
+    {
+        // Rectángulo largo y fino girado 30°.
+        double c = Math.Cos(Math.PI / 6), s = Math.Sin(Math.PI / 6);
+        var pts = new[] { (0.0, 0.0), (10.0, 0.0), (10.0, 1.0), (0.0, 1.0), (5.0, 0.5) }
+            .Select(p => new PointPatterns.Geometry.Point2D(p.Item1 * c - p.Item2 * s, p.Item1 * s + p.Item2 * c)).ToArray();
+        var r = PointPatterns.Geometry.BoundingGeometry.MinimumRectangle(pts, byArea: false);
+        var sides = new[] { r[0].DistanceTo(r[1]), r[1].DistanceTo(r[2]) };
+        Assert.Equal(1, sides.Min(), 9);
+        Assert.Equal(10, sides.Max(), 9);
+    }
+
+    [Fact]
+    public void Circle_ContainsAllPointsAndIsMinimal()
+    {
+        var (center, radius) = PointPatterns.Geometry.BoundingGeometry.MinimumEnclosingCircle(Diamond);
+        Assert.Equal(2, center.X, 9);
+        Assert.Equal(0, center.Y, 9);
+        Assert.Equal(2, radius, 9);
+    }
+
+    [Theory]
+    [InlineData(PointPatterns.Geometry.BoundingMethod.Envelope)]
+    [InlineData(PointPatterns.Geometry.BoundingMethod.RectangleByArea)]
+    [InlineData(PointPatterns.Geometry.BoundingMethod.RectangleByWidth)]
+    [InlineData(PointPatterns.Geometry.BoundingMethod.ConvexHull)]
+    [InlineData(PointPatterns.Geometry.BoundingMethod.Circle)]
+    public void Window_ContainsEveryPoint(PointPatterns.Geometry.BoundingMethod method)
+    {
+        var rnd = new Random(7);
+        var pts = Enumerable.Range(0, 300).Select(_ => new PointPatterns.Geometry.Point2D(rnd.NextDouble() * 5, rnd.NextDouble() * 2 + rnd.NextDouble())).ToArray();
+        var w = PointPatterns.Geometry.BoundingGeometry.Window(pts, method);
+        Assert.True(w.Area > 0);
+        // Los puntos del borde pueden quedar a un lado u otro por redondeo; ninguno lejos de la ventana.
+        Assert.All(pts, p => Assert.True(w.Contains(p) || w.DistanceToBoundary(p) < 1e-9));
+    }
+
+    [Fact]
+    public void CollinearPoints_HaveNoArea()
+    {
+        var pts = new[] { new PointPatterns.Geometry.Point2D(0, 0), new(1, 1), new(2, 2) };
+        Assert.Throws<InvalidOperationException>(() => PointPatterns.Geometry.BoundingGeometry.Ring(pts, PointPatterns.Geometry.BoundingMethod.ConvexHull));
+    }
+}

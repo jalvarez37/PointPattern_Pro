@@ -1,4 +1,4 @@
-using PointPatterns.Exploration;
+﻿using PointPatterns.Exploration;
 using PointPatterns.Statistics;
 
 namespace PointPatterns.Tests;
@@ -196,6 +196,9 @@ public class ExplorationTests
     [Theory]
     [InlineData(KernelType.Gaussian)]
     [InlineData(KernelType.Quartic)]
+    [InlineData(KernelType.Epanechnikov)]
+    [InlineData(KernelType.Linear)]
+    [InlineData(KernelType.Cosine)]
     public void KernelMassInPolygon_MatchesSymmetryAndClosedForm(KernelType kernel)
     {
         // Un rectángulo con un vértice colineal extra no se reconoce como rectángulo: fuerza la integración por aristas.
@@ -228,6 +231,62 @@ public class ExplorationTests
         }
     }
 
+    [Theory]
+    [InlineData(KernelType.Gaussian)]
+    [InlineData(KernelType.Quartic)]
+    [InlineData(KernelType.Epanechnikov)]
+    [InlineData(KernelType.Linear)]
+    [InlineData(KernelType.Cosine)]
+    [InlineData(KernelType.Exponential)]
+    public void Kernels_IntegrateToOneWithStandardDeviationSigma(KernelType kernel)
+    {
+        // Integración radial numérica: ∫ k(r)·2πr dr = 1 y ∫ r²·k(r)·2πr dr = 2σ² (σ por coordenada).
+        const double sigma = 1.7;
+        double R = KernelProfile.Cutoff(kernel, sigma);
+        int m = 200_000;
+        double h = R / m, mass = 0, second = 0;
+        for (int i = 0; i <= m; i++)
+        {
+            double r = i * h;
+            double w = (i == 0 || i == m) ? 1 : (i % 2 == 1 ? 4 : 2);
+            double f = KernelProfile.Density(kernel, sigma, r * r) * 2 * Math.PI * r;
+            mass += w * f;
+            second += w * f * r * r;
+        }
+        mass *= h / 3;
+        second *= h / 3;
+        Assert.Equal(1.0, mass, 5);
+        Assert.Equal(2 * sigma * sigma, second, 3);
+
+        // La masa radial cerrada coincide con la integral numérica a mitad del corte.
+        double half = R / 2, num = 0;
+        h = half / m;
+        for (int i = 0; i <= m; i++)
+        {
+            double r = i * h;
+            double w = (i == 0 || i == m) ? 1 : (i % 2 == 1 ? 4 : 2);
+            num += w * KernelProfile.Density(kernel, sigma, r * r) * 2 * Math.PI * r;
+        }
+        Assert.Equal(num * h / 3, KernelProfile.RadialMass(kernel, sigma, half), 7);
+    }
+
+    [Theory]
+    [InlineData(KernelType.Epanechnikov)]
+    [InlineData(KernelType.Linear)]
+    [InlineData(KernelType.Cosine)]
+    [InlineData(KernelType.Exponential)]
+    public void NewKernels_UniformCorrectionIsUnbiasedForUniformIntensity(KernelType kernel)
+    {
+        // Con corrección uniforme, la superficie de una grilla regular de puntos se mantiene cerca de λ también en el borde.
+        var pts = new List<Geometry.Point2D>();
+        for (int i = 0; i < 40; i++)
+            for (int j = 0; j < 40; j++)
+                pts.Add(new Geometry.Point2D((i + 0.5) / 40, (j + 0.5) / 40));
+        var x = new PointPattern(pts, Geometry.Window.Rectangle(0, 1, 0, 1));
+        var g = KernelDensity.OnGrid(x, new KernelOptions(0.08, kernel, EdgeCorrection.Uniform), 20, 20);
+        foreach (var v in g.Values) Assert.InRange(v / 1600.0, 0.9, 1.1);
+    }
+
     [Fact]
     public void KernelMassInPolygon_HandlesHoles()
     {
@@ -238,5 +297,168 @@ public class ExplorationTests
         // Centro del hueco: la masa es 1 menos la del cuadrado de lado 4 (fórmula cerrada).
         double inHole = Math.Pow(SpecialFunctions.NormalCdf(2) - SpecialFunctions.NormalCdf(-2), 2);
         Assert.Equal(1 - inHole, KernelDensity.KernelMassInWindow(w, o, new Geometry.Point2D(10, 10)), 10);
+    }
+}
+
+public class QuadratGridTests
+{
+    private static PointPattern UniformSquare(int n, int seed = 1)
+    {
+        var rnd = new Random(seed);
+        var pts = Enumerable.Range(0, n).Select(_ => new PointPatterns.Geometry.Point2D(rnd.NextDouble(), rnd.NextDouble())).ToList();
+        return new PointPattern(pts, PointPatterns.Geometry.Window.Rectangle(0, 1, 0, 1));
+    }
+
+    [Fact]
+    public void ChiSquaredRule_PicksFinestGridWithExpectedCountsAtLeastFive()
+    {
+        // 100 puntos en el cuadrado unidad: 4 × 4 da 6,25 esperados; 5 × 5 daría 4 (< 5 en todos).
+        var s = QuadratGrid.Suggest(UniformSquare(100), QuadratSizeRule.ChiSquaredValidity);
+        Assert.Equal(4, s.Columns);
+        Assert.Equal(4, s.Rows);
+        Assert.True(s.MeetsChiSquaredRule);
+        Assert.Equal(6.25, s.MinExpected, 9);
+    }
+
+    [Fact]
+    public void TwiceMeanAreaRule_UsesSideSqrtTwoAOverN()
+    {
+        // lado = √(2/100) ≈ 0,1414 → 1/0,1414 ≈ 7,07 → 7 × 7.
+        var s = QuadratGrid.Suggest(UniformSquare(100), QuadratSizeRule.TwiceMeanArea);
+        Assert.Equal(7, s.Columns);
+        Assert.Equal(7, s.Rows);
+    }
+
+    [Fact]
+    public void ChiSquaredRule_KeepsCellsSquareOnElongatedWindow()
+    {
+        var rnd = new Random(3);
+        var pts = Enumerable.Range(0, 400).Select(_ => new PointPatterns.Geometry.Point2D(4 * rnd.NextDouble(), rnd.NextDouble())).ToList();
+        var x = new PointPattern(pts, PointPatterns.Geometry.Window.Rectangle(0, 4, 0, 1));
+        var s = QuadratGrid.Suggest(x, QuadratSizeRule.ChiSquaredValidity);
+        Assert.True(s.MeetsChiSquaredRule);
+        Assert.Equal(4 * s.Rows, s.Columns);
+        Assert.Equal(64, s.QuadratsInWindow); // 16 × 4: 6,25 esperados; 20 × 5 daría 4.
+    }
+
+    [Fact]
+    public void ChiSquaredRule_FallsBackWhenTooFewPoints()
+    {
+        var s = QuadratGrid.Suggest(UniformSquare(6), QuadratSizeRule.ChiSquaredValidity);
+        Assert.False(s.MeetsChiSquaredRule);
+        Assert.True(s.QuadratsInWindow >= 2);
+    }
+
+    [Theory]
+    [InlineData(QuadratShape.Hexagon)]
+    [InlineData(QuadratShape.Triangle)]
+    public void TiledQuadrats_CoverTheWindowAndCountEveryPoint(QuadratShape shape)
+    {
+        var x = UniformSquare(500, 11);
+        foreach (int cols in new[] { 3, 5, 9 })
+        {
+            var r = QuadratTest.Compute(x, shape, cols, 0);
+            Assert.Equal(1.0, r.Quadrats.Sum(q => q.Area), 9);          // la teselación cubre W sin huecos ni solapes
+            Assert.Equal(500, r.Quadrats.Sum(q => q.Observed));          // cada punto en una sola celda
+            Assert.Equal(500, r.Quadrats.Sum(q => q.Expected), 9);
+            Assert.Equal(shape, r.Shape);
+        }
+    }
+
+    [Fact]
+    public void TiledQuadrats_WorkOnIrregularWindow()
+    {
+        var f = SpatstatFixture.Load("letterR_uniform");
+        var x = f.ToPattern();
+        var r = QuadratTest.Compute(x, QuadratShape.Hexagon, 5, 0);
+        Assert.Equal(x.Window.Area, r.Quadrats.Sum(q => q.Area), 6);
+        Assert.Equal(x.Count, r.Quadrats.Sum(q => q.Observed));
+    }
+
+    [Theory]
+    [InlineData(QuadratShape.Hexagon)]
+    [InlineData(QuadratShape.Triangle)]
+    public void TiledSuggestion_MeetsCochranAndIsTheFinest(QuadratShape shape)
+    {
+        var x = UniformSquare(400, 5);
+        var s = QuadratGrid.Suggest(x, QuadratSizeRule.ChiSquaredValidity, shape);
+        Assert.True(s.MeetsChiSquaredRule);
+        Assert.Equal(shape, s.Shape);
+        var finer = QuadratGrid.EvaluateTiled(x, shape, s.Columns + 1, QuadratSizeRule.ChiSquaredValidity);
+        Assert.True(!finer.MeetsChiSquaredRule || finer.QuadratsInWindow <= s.QuadratsInWindow);
+    }
+
+    [Fact]
+    public void TiledSuggestion_TwiceMeanAreaGivesAboutTwoPointsPerCell()
+    {
+        var s = QuadratGrid.Suggest(UniformSquare(400, 5), QuadratSizeRule.TwiceMeanArea, QuadratShape.Hexagon);
+        Assert.InRange(s.MeanExpected, 1.4, 2.8); // las celdas recortadas del borde bajan la media
+    }
+}
+
+public class SilvermanArcGisTests
+{
+    [Fact]
+    public void SearchRadius_FollowsArcGisFormula()
+    {
+        // Centro medio (1, 1); SD = √(8/5); Dm = √2; √(1/ln 2)·Dm > SD, así que manda SD.
+        var pts = new[] { new PointPatterns.Geometry.Point2D(0, 0), new(2, 0), new(0, 2), new(2, 2), new(1, 1) };
+        var x = new PointPattern(pts, PointPatterns.Geometry.Window.Rectangle(-1, 3, -1, 3));
+        var s = Bandwidth.SilvermanArcGis(x);
+        Assert.Equal(Math.Sqrt(1.6), s.StandardDistance, 12);
+        Assert.Equal(Math.Sqrt(2), s.MedianDistance, 12);
+        double expected = 0.9 * Math.Sqrt(1.6) * Math.Pow(5, -0.2);
+        Assert.Equal(expected, s.SearchRadius, 12);
+        Assert.Equal(expected / Math.Sqrt(8), s.Sigma, 12);
+        // Con el kernel cuártico, el radio de soporte del add-in es el radio de búsqueda de ArcGIS.
+        Assert.Equal(s.SearchRadius, KernelProfile.Scale(KernelType.Quartic, s.Sigma), 12);
+    }
+
+    [Fact]
+    public void SearchRadius_UsesMedianTermWhenSmaller()
+    {
+        // Un punto muy alejado infla SD pero no la mediana.
+        var pts = Enumerable.Range(0, 9).Select(i => new PointPatterns.Geometry.Point2D(i % 3, i / 3)).Append(new(100, 100)).ToArray();
+        var x = new PointPattern(pts, PointPatterns.Geometry.Window.Rectangle(-1, 101, -1, 101));
+        var s = Bandwidth.SilvermanArcGis(x);
+        Assert.True(Math.Sqrt(1 / Math.Log(2)) * s.MedianDistance < s.StandardDistance);
+        Assert.Equal(0.9 * Math.Sqrt(1 / Math.Log(2)) * s.MedianDistance * Math.Pow(10, -0.2), s.SearchRadius, 12);
+    }
+}
+
+public class PopulationFieldTests
+{
+    private static (PointPattern Weighted, double[] W, PointPattern Repeated) Patterns()
+    {
+        var rnd = new Random(21);
+        var pts = Enumerable.Range(0, 30).Select(_ => new PointPatterns.Geometry.Point2D(rnd.NextDouble() * 10, rnd.NextDouble() * 6)).ToArray();
+        var w = pts.Select((_, i) => (double)(1 + i % 3)).ToArray(); // pesos enteros 1, 2, 3
+        var win = PointPatterns.Geometry.Window.Rectangle(0, 10, 0, 6);
+        var repeated = pts.SelectMany((p, i) => Enumerable.Repeat(p, (int)w[i])).ToArray();
+        return (new PointPattern(pts, win), w, new PointPattern(repeated, win));
+    }
+
+    [Theory]
+    [InlineData(KernelType.Quartic, EdgeCorrection.Uniform)]
+    [InlineData(KernelType.Gaussian, EdgeCorrection.Diggle)]
+    [InlineData(KernelType.Epanechnikov, EdgeCorrection.None)]
+    public void IntegerPopulation_EqualsRepeatingPoints(KernelType kernel, EdgeCorrection edge)
+    {
+        var (x, w, rep) = Patterns();
+        var o = new KernelOptions(0.8, kernel, edge);
+        var a = KernelDensity.OnGrid(x, o, 25, 15, population: w);
+        var b = KernelDensity.OnGrid(rep, o, 25, 15);
+        Tol.AllClose(b.Values, a.Values, 1e-12, "densidad");
+    }
+
+    [Fact]
+    public void Silverman_WithPopulationUsesItsSumAndWeights()
+    {
+        var (x, w, rep) = Patterns();
+        var a = Bandwidth.SilvermanArcGis(x, w);
+        var b = Bandwidth.SilvermanArcGis(rep);
+        Assert.Equal(b.StandardDistance, a.StandardDistance, 10);
+        Assert.Equal(b.MedianDistance, a.MedianDistance, 10); // total 60: mediana ponderada = el dato 30.º, como el par central sin ponderar si coinciden
+        Assert.Equal(0.9 * Math.Min(a.StandardDistance, Math.Sqrt(1 / Math.Log(2)) * a.MedianDistance) * Math.Pow(w.Sum(), -0.2), a.SearchRadius, 12);
     }
 }

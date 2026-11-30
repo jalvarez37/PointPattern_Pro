@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text;
 using PointPatterns.Statistics;
 
@@ -68,7 +68,13 @@ public static class ExplorationReport
     public static string Quadrats(QuadratTestResult r)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"TEST DE CUADRANTES ({r.Columns} × {r.Rows}, {r.Quadrats.Count} cuadrantes dentro de la ventana)");
+        string grid = r.Shape == QuadratShape.Square
+            ? $"{r.Columns} × {r.Rows}"
+            : $"{ShapeName(r.Shape)}, {r.Columns} columnas y {r.Rows} filas";
+        sb.AppendLine($"TEST DE CUADRANTES ({grid}, {r.Quadrats.Count} cuadrantes dentro de la ventana)");
+        int merged = r.Quadrats.Sum(q => q.MergedCells);
+        if (merged > 0)
+            sb.AppendLine($"  {merged} celdas del borde con menos de la mitad de su área dentro de la ventana se fusionaron con su vecina.");
         sb.AppendLine($"  χ² de Pearson = {N(r.ChiSquared, "0.000")}   gl = {r.DegreesOfFreedom}   p ({AlternativeText(r.Alternative)}) = {PValue(r.PValue)}");
         sb.AppendLine($"  Varianza/media = {N(r.VarianceMeanRatio, "0.000")}   Índice de Morisita = {N(r.MorisitaIndex, "0.000")}");
         sb.AppendLine($"  → {r.Interpretation()}");
@@ -81,7 +87,33 @@ public static class ExplorationReport
         return sb.ToString();
     }
 
-    public static string Kernel(KernelOptions o, DensityGrid g, string unit, string? bandwidthNote)
+    public static string ShapeName(QuadratShape s) => s switch
+    {
+        QuadratShape.Hexagon => "hexágonos",
+        QuadratShape.Triangle => "triángulos",
+        _ => "cuadrados",
+    };
+
+    public static string QuadratGrid(QuadratGridSuggestion g, int n)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine($"GRILLA SUGERIDA ({ShapeName(g.Shape)}): {g.Columns} columnas × {g.Rows} filas ({g.QuadratsInWindow} cuadrantes dentro de la ventana, n = {n})");
+        if (g.Shape != QuadratShape.Square)
+            sb.AppendLine("  Con hexágonos y triángulos el número de columnas fija el tamaño de celda; las filas salen solas.");
+        if (g.Rule == QuadratSizeRule.ChiSquaredValidity)
+            sb.AppendLine("  Criterio: la grilla más fina con χ² fiable (Cochran: ningún esperado < 1 y como mucho 20 % < 5).");
+        else
+            sb.AppendLine("  Criterio: área de cuadrante ≈ 2|W|/n, unos 2 puntos esperados por cuadrante (Greig-Smith; Bailey y Gatrell, 1995).");
+        sb.AppendLine($"  Esperados por cuadrante: media {N(g.MeanExpected, "0.00")}, mínimo {N(g.MinExpected, "0.00")}; {N(100 * g.ShareBelowFive, "0")} % menores que 5.");
+        if (!g.MeetsChiSquaredRule)
+            sb.AppendLine(g.Rule == QuadratSizeRule.ChiSquaredValidity
+                ? "  Aviso: hay muy pocos puntos para que la aproximación χ² sea fiable con cualquier grilla."
+                : "  Aviso: con esta grilla la aproximación χ² puede ser imprecisa; Morisita y varianza/media siguen siendo útiles.");
+        sb.AppendLine("  Las columnas y filas se copiaron arriba. Pulse «Calcular y agregar capa al mapa» para correr el test.");
+        return sb.ToString();
+    }
+
+    public static string Kernel(KernelOptions o, DensityGrid g, string unit, string? bandwidthNote, string? populationField = null)
     {
         double min = double.PositiveInfinity, max = double.NegativeInfinity;
         foreach (var v in g.Values)
@@ -92,7 +124,11 @@ public static class ExplorationReport
         }
         var sb = new StringBuilder();
         sb.AppendLine("DENSIDAD KERNEL");
-        string kernel = o.Kernel == KernelType.Gaussian ? "gaussiano" : $"cuártico (radio de soporte {N(o.Sigma * Math.Sqrt(8))} {unit})";
+        string kernel = KernelProfile.IsBounded(o.Kernel)
+            ? $"{KernelProfile.Name(o.Kernel)} (radio de soporte {N(KernelProfile.Scale(o.Kernel, o.Sigma))} {unit})"
+            : o.Kernel == KernelType.Exponential
+                ? $"{KernelProfile.Name(o.Kernel)} (escala b = {N(KernelProfile.Scale(o.Kernel, o.Sigma))} {unit})"
+                : KernelProfile.Name(o.Kernel);
         sb.AppendLine($"  Kernel {kernel}, σ = {N(o.Sigma)} {unit}" + (bandwidthNote is null ? "" : $" ({bandwidthNote})"));
         string edge = o.Edge switch
         {
@@ -102,7 +138,10 @@ public static class ExplorationReport
         };
         sb.AppendLine($"  Corrección de borde: {edge}");
         sb.AppendLine($"  Grilla: {g.Columns} × {g.Rows} celdas de {N(g.CellWidth)} {unit}");
-        sb.AppendLine($"  λ(u) entre {N(min)} y {N(max)} puntos por {unit}²   (integral ≈ {N(g.Integral(), "0.0")} puntos)");
+        if (populationField is null)
+            sb.AppendLine($"  λ(u) entre {N(min)} y {N(max)} puntos por {unit}²   (integral ≈ {N(g.Integral(), "0.0")} puntos)");
+        else
+            sb.AppendLine($"  Cada punto pesa según el campo «{populationField}». Densidad entre {N(min)} y {N(max)} por {unit}²   (integral ≈ {N(g.Integral(), "0.0")}, la población total)");
         return sb.ToString();
     }
 }

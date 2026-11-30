@@ -1,4 +1,4 @@
-using ArcGIS.Core.Geometry;
+﻿using ArcGIS.Core.Geometry;
 using ArcGIS.Desktop.Core;
 using ArcGIS.Desktop.Core.Geoprocessing;
 using ArcGIS.Desktop.Framework.Threading.Tasks;
@@ -55,6 +55,7 @@ namespace PointPattern_Pro.Data
             string output = Path.Combine(gdb, name);
             await RunToolAsync("conversion.ASCIIToRaster", asc, output, "FLOAT");
             await RunToolAsync("management.DefineProjection", output, sr);
+            ActionLog.Info("Ráster creado", output);
 
             try { File.Delete(asc); } catch (IOException) { /* temporal: no es crítico */ }
 

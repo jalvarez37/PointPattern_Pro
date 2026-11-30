@@ -16,7 +16,7 @@
   </AddInInfo>
 
   <modules>
-    <insertModule id="PointPattern_Pro_Module" className="Module1" autoLoad="false" caption="Patrones puntuales">
+    <insertModule id="PointPattern_Pro_Module" className="Module1" autoLoad="true" caption="Patrones puntuales">
       <tabs>
         <tab id="PointPattern_Pro_Tab" caption="Patrones puntuales" keytip="PP">
           <group refID="PointPattern_Pro_DataGroup"/>

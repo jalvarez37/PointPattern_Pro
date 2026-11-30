@@ -1,4 +1,4 @@
-
+﻿
 using PointPatterns.Geometry;
 using PointPatterns.Statistics;
 
@@ -14,6 +14,115 @@ public enum KernelType
     /// Es el kernel que usa la herramienta Kernel Density de ArcGIS (con radio h).
     /// </summary>
     Quartic,
+    /// <summary>Epanechnikov isotrópico, k(r) = 2/(πh²)·(1 − r²/h²) para r &lt; h, con h = σ·√6 (como spatstat).</summary>
+    Epanechnikov,
+    /// <summary>Lineal o triangular (cono), k(r) = 3/(πh²)·(1 − r/h) para r &lt; h, con h = σ·√(20/3).</summary>
+    Linear,
+    /// <summary>Coseno, k(r) ∝ cos(πr/2h) para r &lt; h, con h ≈ 2,499·σ.</summary>
+    Cosine,
+    /// <summary>Exponencial (Laplace isotrópico), k(r) = e^(−r/b)/(2πb²), con b = σ/√3; soporte no acotado.</summary>
+    Exponential,
+}
+
+/// <summary>
+/// Perfiles radiales de los kernels. Todos integran 1 en el plano y se escalan para que σ sea la
+/// desviación estándar de cada coordenada (E[r²] = 2σ²), la parametrización de spatstat; así el mismo σ
+/// (y los mismos selectores de ancho de banda) sirve para cualquier kernel.
+/// </summary>
+public static class KernelProfile
+{
+    // Coseno: I1 = ∫₀¹ t·cos(πt/2) dt, I3 = ∫₀¹ t³·cos(πt/2) dt.
+    private static readonly double CosI1 = 2 / Math.PI - 4 / (Math.PI * Math.PI);
+    private static readonly double CosI3 = 2 / Math.PI - 48 / Math.Pow(Math.PI, 3) + 96 / Math.Pow(Math.PI, 4);
+
+    /// <summary>
+    /// Escala del kernel: el radio de soporte h para los kernels acotados, b para el exponencial y σ para
+    /// el gaussiano.
+    /// </summary>
+    public static double Scale(KernelType type, double sigma) => type switch
+    {
+        KernelType.Gaussian => sigma,
+        KernelType.Quartic => sigma * Math.Sqrt(8),
+        KernelType.Epanechnikov => sigma * Math.Sqrt(6),
+        KernelType.Linear => sigma * Math.Sqrt(20.0 / 3.0),
+        KernelType.Cosine => sigma / Math.Sqrt(CosI3 / (2 * CosI1)),
+        KernelType.Exponential => sigma / Math.Sqrt(3),
+        _ => throw new ArgumentOutOfRangeException(nameof(type)),
+    };
+
+    /// <summary>Verdadero si el kernel se anula fuera de un radio finito.</summary>
+    public static bool IsBounded(KernelType type) => type is not (KernelType.Gaussian or KernelType.Exponential);
+
+    /// <summary>Radio más allá del cual el kernel se ignora: el soporte, 8σ (gaussiano) o 20b (exponencial, masa perdida &lt; 1e-7).</summary>
+    public static double Cutoff(KernelType type, double sigma) => type switch
+    {
+        KernelType.Gaussian => 8 * sigma,
+        KernelType.Exponential => 20 * Scale(type, sigma),
+        _ => Scale(type, sigma),
+    };
+
+    /// <summary>Valor del kernel a distancia r del centro.</summary>
+    public static double Density(KernelType type, double sigma, double r2)
+    {
+        double s = Scale(type, sigma);
+        if (type == KernelType.Gaussian) return Math.Exp(-r2 / (2 * s * s)) / (2 * Math.PI * s * s);
+        if (type == KernelType.Exponential) return Math.Exp(-Math.Sqrt(r2) / s) / (2 * Math.PI * s * s);
+        double h2 = s * s;
+        if (r2 >= h2) return 0;
+        double t2 = r2 / h2;
+        switch (type)
+        {
+            case KernelType.Quartic:
+                double q = 1 - t2;
+                return 3 / (Math.PI * h2) * q * q;
+            case KernelType.Epanechnikov:
+                return 2 / (Math.PI * h2) * (1 - t2);
+            case KernelType.Linear:
+                return 3 / (Math.PI * h2) * (1 - Math.Sqrt(t2));
+            default: // coseno
+                return Math.Cos(Math.PI / 2 * Math.Sqrt(t2)) / (2 * Math.PI * CosI1 * h2);
+        }
+    }
+
+    /// <summary>Masa radial G(R): fracción del kernel dentro del círculo de radio R.</summary>
+    public static double RadialMass(KernelType type, double sigma, double radius)
+    {
+        double s = Scale(type, sigma);
+        if (type == KernelType.Gaussian) return -double.ExpM1(-radius * radius / (2 * s * s));
+        if (type == KernelType.Exponential)
+        {
+            double x = radius / s;
+            return 1 - Math.Exp(-x) * (1 + x);
+        }
+        double t = radius / s;
+        if (t >= 1) return 1;
+        double t2 = t * t;
+        switch (type)
+        {
+            case KernelType.Quartic:
+                double q = 1 - t2;
+                return 1 - q * q * q;
+            case KernelType.Epanechnikov:
+                return 2 * t2 - t2 * t2;
+            case KernelType.Linear:
+                return 3 * t2 - 2 * t2 * t;
+            default: // coseno: ∫₀ᵗ u·cos(au) du / I1, a = π/2
+                double a = Math.PI / 2;
+                return (t * Math.Sin(a * t) / a + (Math.Cos(a * t) - 1) / (a * a)) / CosI1;
+        }
+    }
+
+    /// <summary>Nombre en español para informes y listas.</summary>
+    public static string Name(KernelType type) => type switch
+    {
+        KernelType.Gaussian => "gaussiano",
+        KernelType.Quartic => "cuártico",
+        KernelType.Epanechnikov => "Epanechnikov",
+        KernelType.Linear => "lineal (triangular)",
+        KernelType.Cosine => "coseno",
+        KernelType.Exponential => "exponencial",
+        _ => type.ToString(),
+    };
 }
 
 public enum EdgeCorrection
@@ -28,8 +137,8 @@ public enum EdgeCorrection
 
 public sealed record KernelOptions(double Sigma, KernelType Kernel = KernelType.Gaussian, EdgeCorrection Edge = EdgeCorrection.Uniform)
 {
-    /// <summary>Radio de soporte efectivo: 8σ para el gaussiano (como spatstat) y σ·√8 para el cuártico.</summary>
-    public double Cutoff => Kernel == KernelType.Gaussian ? 8 * Sigma : Sigma * Math.Sqrt(8);
+    /// <summary>Radio de corte: el soporte de los kernels acotados, 8σ para el gaussiano (como spatstat) y 20b para el exponencial.</summary>
+    public double Cutoff => KernelProfile.Cutoff(Kernel, Sigma);
 }
 
 /// <summary>Superficie de intensidad en una grilla regular. Valores NaN fuera de la ventana.</summary>
@@ -69,16 +178,8 @@ public sealed class DensityGrid
 public static class KernelDensity
 {
     /// <summary>Valor del kernel en el desplazamiento (dx, dy).</summary>
-    public static double Kernel(KernelType type, double sigma, double dx, double dy)
-    {
-        double r2 = dx * dx + dy * dy;
-        if (type == KernelType.Gaussian)
-            return Math.Exp(-r2 / (2 * sigma * sigma)) / (2 * Math.PI * sigma * sigma);
-        double h2 = 8 * sigma * sigma;
-        if (r2 >= h2) return 0;
-        double t = 1 - r2 / h2;
-        return 3 / (Math.PI * h2) * t * t;
-    }
+    public static double Kernel(KernelType type, double sigma, double dx, double dy) =>
+        KernelProfile.Density(type, sigma, dx * dx + dy * dy);
 
     /// <summary>
     /// Intensidad estimada en cada punto del patrón. Con <paramref name="leaveOneOut"/> (por defecto, como spatstat)
@@ -116,14 +217,17 @@ public static class KernelDensity
     }
 
     /// <summary>Superficie de intensidad en una grilla de <paramref name="columns"/> × <paramref name="rows"/> sobre el rectángulo envolvente de la ventana.</summary>
-    public static DensityGrid OnGrid(PointPattern pattern, KernelOptions options, int columns, int rows, CancellationToken cancel = default) =>
-        OnGrid(pattern, options, pattern.Window.Bounds, columns, rows, cancel);
+    public static DensityGrid OnGrid(PointPattern pattern, KernelOptions options, int columns, int rows, CancellationToken cancel = default,
+                                     IReadOnlyList<double>? population = null) =>
+        OnGrid(pattern, options, pattern.Window.Bounds, columns, rows, cancel, population);
 
     /// <summary>
     /// Superficie de intensidad en una grilla de celdas cuadradas de lado <paramref name="cellSize"/>, anclada en la
     /// esquina inferior izquierda de la ventana (la extensión puede sobrepasar la ventana por menos de una celda).
     /// </summary>
-    public static DensityGrid OnSquareGrid(PointPattern pattern, KernelOptions options, double cellSize, CancellationToken cancel = default)
+    /// <param name="population">Peso de cada punto (campo de población, como en Kernel Density de ArcGIS); null = 1.</param>
+    public static DensityGrid OnSquareGrid(PointPattern pattern, KernelOptions options, double cellSize, CancellationToken cancel = default,
+                                           IReadOnlyList<double>? population = null)
     {
         if (!(cellSize > 0)) throw new ArgumentException("El tamaño de celda debe ser positivo.");
         var b = pattern.Window.Bounds;
@@ -131,13 +235,17 @@ public static class KernelDensity
         int rows = Math.Max(2, (int)Math.Ceiling(b.Height / cellSize));
         if ((long)cols * rows > 25_000_000) throw new ArgumentException("La grilla supera 25 millones de celdas; aumente el tamaño de celda.");
         var ext = new Envelope(b.MinX, b.MinY, b.MinX + cols * cellSize, b.MinY + rows * cellSize);
-        return OnGrid(pattern, options, ext, cols, rows, cancel);
+        return OnGrid(pattern, options, ext, cols, rows, cancel, population);
     }
 
     /// <summary>Superficie de intensidad en una grilla de <paramref name="columns"/> × <paramref name="rows"/> sobre <paramref name="ext"/>.</summary>
-    public static DensityGrid OnGrid(PointPattern pattern, KernelOptions options, Envelope ext, int columns, int rows, CancellationToken cancel = default)
+    /// <param name="population">Peso de cada punto (campo de población); null = 1. La superficie integra Σ población.</param>
+    public static DensityGrid OnGrid(PointPattern pattern, KernelOptions options, Envelope ext, int columns, int rows, CancellationToken cancel = default,
+                                     IReadOnlyList<double>? population = null)
     {
         if (columns < 2 || rows < 2) throw new ArgumentException("La grilla debe tener al menos 2 × 2 celdas.");
+        if (population != null && population.Count != pattern.Count)
+            throw new ArgumentException("Hace falta un valor de población por punto.");
         var w = pattern.Window;
         double cw = ext.Width / columns, ch = ext.Height / rows;
         var pts = pattern.Points;
@@ -165,7 +273,7 @@ public static class KernelDensity
                 double s = 0;
                 tree.Radius(u, cutoff, (j, d2) =>
                 {
-                    double wj = weights?[j] ?? 1;
+                    double wj = (weights?[j] ?? 1) * (population?[j] ?? 1);
                     s += wj * Kernel(options.Kernel, options.Sigma, pts[j].X - u.X, pts[j].Y - u.Y);
                 });
                 values[k] = s;
@@ -226,16 +334,7 @@ public static class KernelDensity
     }
 
     /// <summary>Masa radial G(R) = ∫ del kernel dentro del círculo de radio R.</summary>
-    private static double RadialMass(KernelOptions o, double radius)
-    {
-        if (o.Kernel == KernelType.Gaussian)
-            return -double.ExpM1(-radius * radius / (2 * o.Sigma * o.Sigma));
-        double h2 = 8 * o.Sigma * o.Sigma;
-        double t = radius * radius / h2;
-        if (t >= 1) return 1;
-        double s = 1 - t;
-        return 1 - s * s * s;
-    }
+    private static double RadialMass(KernelOptions o, double radius) => KernelProfile.RadialMass(o.Kernel, o.Sigma, radius);
 
     private static double TriangleMass(Point2D x, Point2D a, Point2D b, KernelOptions o, double cutoff)
     {
@@ -253,7 +352,7 @@ public static class KernelDensity
         if (d < 1e-300) return 0;         // x sobre la recta: triángulo degenerado
 
         // Si toda la arista está más lejos que el radio de corte, G = 1 en todo el triángulo.
-        if (SegmentDistance(x, a, b) >= cutoff && o.Kernel == KernelType.Quartic)
+        if (SegmentDistance(x, a, b) >= cutoff && o.Kernel != KernelType.Gaussian)
             return delta / (2 * Math.PI);
         if (o.Kernel == KernelType.Gaussian && SegmentDistance(x, a, b) >= 12 * o.Sigma)
             return delta / (2 * Math.PI);
@@ -325,6 +424,9 @@ public static class KernelDensity
 /// <summary>Resultado de una selección de ancho de banda por validación cruzada.</summary>
 public sealed record BandwidthSelection(double Sigma, IReadOnlyList<double> Candidates, IReadOnlyList<double> Criterion, bool AtBoundary);
 
+/// <summary>Radio de búsqueda de ArcGIS (regla de Silverman), su σ equivalente y las dos distancias que lo definen.</summary>
+public sealed record SilvermanBandwidth(double SearchRadius, double Sigma, double StandardDistance, double MedianDistance);
+
 /// <summary>Selección del ancho de banda σ.</summary>
 public static class Bandwidth
 {
@@ -342,6 +444,61 @@ public static class Bandwidth
     {
         var (sx, sy) = Scott(pattern);
         return Math.Sqrt(Math.Max(sx, double.Epsilon) * Math.Max(sy, double.Epsilon));
+    }
+
+    /// <summary>
+    /// Regla de Silverman tal como la usa la herramienta Kernel Density de ArcGIS para el radio de búsqueda
+    /// por defecto: radio = 0,9 · min(SD, √(1/ln 2) · Dm) · n^(−0,2), donde SD es la distancia estándar
+    /// (con n en el denominador) y Dm la mediana de las distancias al centro medio. Ese radio es el soporte del
+    /// kernel cuártico de ArcGIS, así que el σ equivalente (desviación estándar por coordenada) es radio/√8:
+    /// con el kernel cuártico del add-in la superficie es la misma que la de ArcGIS.
+    /// </summary>
+    /// <param name="population">
+    /// Campo de población opcional: como en ArcGIS, el centro medio, la distancia estándar y la mediana se
+    /// ponderan por él, y n pasa a ser la suma de la población.
+    /// </param>
+    public static SilvermanBandwidth SilvermanArcGis(PointPattern pattern, IReadOnlyList<double>? population = null)
+    {
+        int count = pattern.Count;
+        if (count < 2) throw new InvalidOperationException("Se necesitan al menos 2 puntos.");
+        var pts = pattern.Points;
+        var w = population ?? Enumerable.Repeat(1.0, count).ToArray();
+        if (w.Count != count) throw new ArgumentException("Hace falta un valor de población por punto.");
+        double n = w.Sum();
+        if (!(n > 0)) throw new InvalidOperationException("La suma del campo de población debe ser positiva.");
+
+        double mx = 0, my = 0;
+        for (int i = 0; i < count; i++) { mx += w[i] * pts[i].X; my += w[i] * pts[i].Y; }
+        mx /= n; my /= n;
+        var d = new (double D, double W)[count];
+        double ss = 0;
+        for (int i = 0; i < count; i++)
+        {
+            double dx = pts[i].X - mx, dy = pts[i].Y - my;
+            d[i] = (Math.Sqrt(dx * dx + dy * dy), w[i]);
+            ss += w[i] * (dx * dx + dy * dy);
+        }
+        Array.Sort(d, (a, b) => a.D.CompareTo(b.D));
+        double sd = Math.Sqrt(ss / n);
+        double dm;
+        if (population == null)
+        {
+            dm = count % 2 == 1 ? d[count / 2].D : 0.5 * (d[count / 2 - 1].D + d[count / 2].D);
+        }
+        else
+        {
+            // Mediana ponderada: la menor distancia cuyo peso acumulado alcanza la mitad del total.
+            double acc = 0;
+            dm = d[^1].D;
+            foreach (var (dist, wt) in d)
+            {
+                acc += wt;
+                if (acc >= n / 2) { dm = dist; break; }
+            }
+        }
+        double radius = 0.9 * Math.Min(sd, Math.Sqrt(1 / Math.Log(2)) * dm) * Math.Pow(n, -0.2);
+        if (!(radius > 0)) throw new InvalidOperationException("Todos los puntos coinciden: no se puede calcular el radio.");
+        return new SilvermanBandwidth(radius, radius / Math.Sqrt(8), sd, dm);
     }
 
     /// <summary>

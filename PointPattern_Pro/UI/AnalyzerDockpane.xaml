@@ -1,4 +1,4 @@
-<UserControl x:Class="PointPattern_Pro.UI.AnalyzerDockpaneView"
+﻿<UserControl x:Class="PointPattern_Pro.UI.AnalyzerDockpaneView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -23,12 +23,14 @@
         </ResourceDictionary>
     </UserControl.Resources>
 
+    <!-- Todo el panel se desplaza verticalmente cuando no cabe (pantallas pequeñas o dockpane bajo). -->
+    <ScrollViewer x:Name="PaneScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <Grid Margin="8">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <!-- Datos de entrada -->
@@ -42,7 +44,14 @@
             </DockPanel>
             <CheckBox Margin="0,4,0,0" Content="Solo las entidades seleccionadas" IsChecked="{Binding SelectedOnly}"/>
             <TextBlock Style="{StaticResource Label}" Text="Ventana de estudio"/>
-            <ComboBox ItemsSource="{Binding WindowLayers}" SelectedItem="{Binding WindowLayer}" DisplayMemberPath="Name"/>
+            <ComboBox ItemsSource="{Binding WindowLayers}" SelectedItem="{Binding WindowLayer}" DisplayMemberPath="Name"
+                      ToolTip="Una capa de polígonos, o una geometría envolvente mínima de los puntos (métodos de Minimum Bounding Geometry)."/>
+            <Border Margin="0,6,0,0" Padding="6,4" BorderThickness="3,0,0,0" BorderBrush="#E8A33D"
+                    Visibility="{Binding HasWindowWarning, Converter={StaticResource BoolToVis}}">
+                <TextBlock Text="{Binding WindowWarning}" TextWrapping="Wrap" FontSize="11"/>
+            </Border>
+            <CheckBox Margin="0,4,0,0" Content="Mostrar la ventana calculada en el mapa" IsChecked="{Binding ShowWindowOnMap}"
+                      ToolTip="Crea PP_Ventana en la geodatabase del proyecto cuando la ventana se calcula a partir de los puntos. Se reemplaza al cambiar."/>
             <Button Style="{StaticResource RunButton}" Content="Validar datos" Command="{Binding ValidateCommand}"/>
         </StackPanel>
 
@@ -54,13 +63,19 @@
                                Text="Intensidad λ con su error estándar, distancias al vecino más cercano e índice de Clark-Evans."/>
                     <TextBlock Style="{StaticResource Label}" Text="Hipótesis alternativa"/>
                     <ComboBox ItemsSource="{Binding Alternatives}" SelectedItem="{Binding SelectedAlternative}" DisplayMemberPath="Name"/>
+                    <CheckBox Margin="0,8,0,0" Content="Dibujar líneas al vecino más cercano en el mapa"
+                              IsChecked="{Binding DrawNearestNeighbourLines}"
+                              ToolTip="Crea PP_VecinoCercano en la geodatabase del proyecto: una línea por punto, coloreada por distancia. Reemplaza la de la corrida anterior."/>
                     <Button Style="{StaticResource RunButton}" Content="Calcular" Command="{Binding NearestNeighbourCommand}"/>
                 </StackPanel>
             </TabItem>
             <TabItem Header="Cuadrantes">
                 <StackPanel Margin="6">
                     <TextBlock TextWrapping="Wrap"
-                               Text="Cuenta puntos en una grilla sobre la ventana y aplica el test χ² de Pearson frente a CSR."/>
+                               Text="Cuenta puntos en una grilla sobre la ventana, aplica el test χ² de Pearson frente a CSR y agrega los cuadrantes al mapa."/>
+                    <TextBlock Style="{StaticResource Label}" Text="Forma del cuadrante"/>
+                    <ComboBox ItemsSource="{Binding QuadratShapes}" SelectedItem="{Binding QuadratShapeChoice}" DisplayMemberPath="Name"
+                              ToolTip="Con hexágonos y triángulos, las celdas del borde con menos de la mitad de su área dentro de la ventana se fusionan con su vecina."/>
                     <Grid Margin="0,6,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -73,20 +88,29 @@
                         </StackPanel>
                         <StackPanel Grid.Column="2">
                             <TextBlock Text="Filas"/>
-                            <TextBox Text="{Binding QuadratRows, UpdateSourceTrigger=PropertyChanged}"/>
+                            <TextBox Text="{Binding QuadratRows, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsSquareQuadrat}"
+                                     ToolTip="Con hexágonos y triángulos las filas salen del tamaño de celda (se muestran después de calcular)."/>
                         </StackPanel>
                     </Grid>
+                    <TextBlock Style="{StaticResource Label}" Text="Criterio para la grilla óptima"/>
+                    <ComboBox ItemsSource="{Binding QuadratRules}" SelectedItem="{Binding QuadratRule}" DisplayMemberPath="Name"/>
+                    <Button Style="{StaticResource RunButton}" Content="Calcular filas y columnas óptimas" Command="{Binding SuggestGridCommand}"
+                            ToolTip="Rellena Columnas y Filas según el criterio elegido y la forma del cuadrante."/>
                     <TextBlock Style="{StaticResource Label}" Text="Hipótesis alternativa"/>
                     <ComboBox ItemsSource="{Binding Alternatives}" SelectedItem="{Binding SelectedAlternative}" DisplayMemberPath="Name"/>
-                    <Button Style="{StaticResource RunButton}" Content="Calcular" Command="{Binding QuadratCommand}"/>
+                    <Button Style="{StaticResource RunButton}" Content="Calcular y agregar capa al mapa" Command="{Binding QuadratCommand}"
+                            ToolTip="Crea PP_Cuadrantes en la geodatabase del proyecto con las estadísticas por cuadrante, coloreada por intensidad observada. Reemplaza la de la corrida anterior."/>
                 </StackPanel>
             </TabItem>
             <TabItem Header="Densidad kernel">
                 <StackPanel Margin="6">
                     <TextBlock TextWrapping="Wrap"
                                Text="Estima la intensidad λ(u) y la agrega al mapa como ráster en la geodatabase del proyecto."/>
-                    <TextBlock Style="{StaticResource Label}" Text="Kernel"/>
+                    <TextBlock Style="{StaticResource Label}" Text="Tipo de kernel"/>
                     <ComboBox ItemsSource="{Binding Kernels}" SelectedItem="{Binding Kernel}" DisplayMemberPath="Name"/>
+                    <TextBlock Style="{StaticResource Label}" Text="Campo de población (opcional)"/>
+                    <ComboBox ItemsSource="{Binding PopulationFields}" SelectedItem="{Binding PopulationField}"
+                              ToolTip="Como en Kernel Density de ArcGIS: cada punto pesa según el valor del campo, y en la regla de Silverman n es la suma del campo."/>
                     <TextBlock Style="{StaticResource Label}" Text="Ancho de banda σ (desviación estándar del kernel)"/>
                     <ComboBox ItemsSource="{Binding BandwidthMethods}" SelectedItem="{Binding BandwidthMethodChoice}" DisplayMemberPath="Name"/>
                     <TextBox Margin="0,4,0,0" Text="{Binding Sigma, UpdateSourceTrigger=PropertyChanged}"
@@ -105,13 +129,19 @@
         <DockPanel Grid.Row="2" Margin="0,10,0,4">
             <ProgressBar DockPanel.Dock="Right" Width="60" Height="8" IsIndeterminate="True"
                          Visibility="{Binding IsRunning, Converter={StaticResource BoolToVis}}"/>
+            <Button DockPanel.Dock="Right" Margin="6,0,0,0" Padding="6,0" Content="Registro"
+                    ToolTip="Abre PointPattern_Pro.log (carpeta del proyecto) con todas las acciones del add-in. El historial de resultados está en la tabla PP_Historial de la geodatabase del proyecto."
+                    Command="{Binding OpenLogCommand}"/>
             <TextBlock Text="{Binding Status}" TextWrapping="Wrap"/>
         </DockPanel>
 
-        <!-- Resultados -->
+        <!-- Resultados: crecen con el texto y se recorren con la barra del panel;
+             las líneas largas conservan su barra horizontal propia. -->
         <TextBox Grid.Row="3" Text="{Binding Results, Mode=OneWay}" IsReadOnly="True"
-                 FontFamily="Consolas" FontSize="12" TextWrapping="NoWrap"
-                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                 VerticalContentAlignment="Top"/>
+                 FontFamily="Consolas" FontSize="12" TextWrapping="NoWrap" MinHeight="200"
+                 VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Auto"
+                 VerticalContentAlignment="Top"
+                 PreviewMouseWheel="Results_PreviewMouseWheel"/>
     </Grid>
+    </ScrollViewer>
 </UserControl>
