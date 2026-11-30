@@ -73,6 +73,10 @@ namespace PointPattern_Pro.UI
             {
                 new Choice<KernelType>(KernelType.Gaussian, "Gaussiano"),
                 new Choice<KernelType>(KernelType.Quartic, "Cuártico (como Kernel Density de ArcGIS)"),
+                new Choice<KernelType>(KernelType.Epanechnikov, "Epanechnikov"),
+                new Choice<KernelType>(KernelType.Linear, "Lineal (triangular)"),
+                new Choice<KernelType>(KernelType.Cosine, "Coseno"),
+                new Choice<KernelType>(KernelType.Exponential, "Exponencial"),
             };
             BandwidthMethods = new[]
             {

@@ -196,6 +196,9 @@ public class ExplorationTests
     [Theory]
     [InlineData(KernelType.Gaussian)]
     [InlineData(KernelType.Quartic)]
+    [InlineData(KernelType.Epanechnikov)]
+    [InlineData(KernelType.Linear)]
+    [InlineData(KernelType.Cosine)]
     public void KernelMassInPolygon_MatchesSymmetryAndClosedForm(KernelType kernel)
     {
         // Un rectángulo con un vértice colineal extra no se reconoce como rectángulo: fuerza la integración por aristas.
@@ -226,6 +229,62 @@ public class ExplorationTests
             for (int i = 0; i < locs.Length; i++)
                 Assert.Equal(exact[i], KernelDensity.KernelMassInWindow(w, o, locs[i]), 10);
         }
+    }
+
+    [Theory]
+    [InlineData(KernelType.Gaussian)]
+    [InlineData(KernelType.Quartic)]
+    [InlineData(KernelType.Epanechnikov)]
+    [InlineData(KernelType.Linear)]
+    [InlineData(KernelType.Cosine)]
+    [InlineData(KernelType.Exponential)]
+    public void Kernels_IntegrateToOneWithStandardDeviationSigma(KernelType kernel)
+    {
+        // Integración radial numérica: ∫ k(r)·2πr dr = 1 y ∫ r²·k(r)·2πr dr = 2σ² (σ por coordenada).
+        const double sigma = 1.7;
+        double R = KernelProfile.Cutoff(kernel, sigma);
+        int m = 200_000;
+        double h = R / m, mass = 0, second = 0;
+        for (int i = 0; i <= m; i++)
+        {
+            double r = i * h;
+            double w = (i == 0 || i == m) ? 1 : (i % 2 == 1 ? 4 : 2);
+            double f = KernelProfile.Density(kernel, sigma, r * r) * 2 * Math.PI * r;
+            mass += w * f;
+            second += w * f * r * r;
+        }
+        mass *= h / 3;
+        second *= h / 3;
+        Assert.Equal(1.0, mass, 5);
+        Assert.Equal(2 * sigma * sigma, second, 3);
+
+        // La masa radial cerrada coincide con la integral numérica a mitad del corte.
+        double half = R / 2, num = 0;
+        h = half / m;
+        for (int i = 0; i <= m; i++)
+        {
+            double r = i * h;
+            double w = (i == 0 || i == m) ? 1 : (i % 2 == 1 ? 4 : 2);
+            num += w * KernelProfile.Density(kernel, sigma, r * r) * 2 * Math.PI * r;
+        }
+        Assert.Equal(num * h / 3, KernelProfile.RadialMass(kernel, sigma, half), 7);
+    }
+
+    [Theory]
+    [InlineData(KernelType.Epanechnikov)]
+    [InlineData(KernelType.Linear)]
+    [InlineData(KernelType.Cosine)]
+    [InlineData(KernelType.Exponential)]
+    public void NewKernels_UniformCorrectionIsUnbiasedForUniformIntensity(KernelType kernel)
+    {
+        // Con corrección uniforme, la superficie de una grilla regular de puntos se mantiene cerca de λ también en el borde.
+        var pts = new List<Geometry.Point2D>();
+        for (int i = 0; i < 40; i++)
+            for (int j = 0; j < 40; j++)
+                pts.Add(new Geometry.Point2D((i + 0.5) / 40, (j + 0.5) / 40));
+        var x = new PointPattern(pts, Geometry.Window.Rectangle(0, 1, 0, 1));
+        var g = KernelDensity.OnGrid(x, new KernelOptions(0.08, kernel, EdgeCorrection.Uniform), 20, 20);
+        foreach (var v in g.Values) Assert.InRange(v / 1600.0, 0.9, 1.1);
     }
 
     [Fact]

@@ -124,7 +124,11 @@ public static class ExplorationReport
         }
         var sb = new StringBuilder();
         sb.AppendLine("DENSIDAD KERNEL");
-        string kernel = o.Kernel == KernelType.Gaussian ? "gaussiano" : $"cuártico (radio de soporte {N(o.Sigma * Math.Sqrt(8))} {unit})";
+        string kernel = KernelProfile.IsBounded(o.Kernel)
+            ? $"{KernelProfile.Name(o.Kernel)} (radio de soporte {N(KernelProfile.Scale(o.Kernel, o.Sigma))} {unit})"
+            : o.Kernel == KernelType.Exponential
+                ? $"{KernelProfile.Name(o.Kernel)} (escala b = {N(KernelProfile.Scale(o.Kernel, o.Sigma))} {unit})"
+                : KernelProfile.Name(o.Kernel);
         sb.AppendLine($"  Kernel {kernel}, σ = {N(o.Sigma)} {unit}" + (bandwidthNote is null ? "" : $" ({bandwidthNote})"));
         string edge = o.Edge switch
         {
