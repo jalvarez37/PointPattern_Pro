@@ -31,7 +31,26 @@ window_json <- function(W) {
   }
 }
 
-exact_trans <- function(cp, W) edge.Trans(dx = cp$dx, dy = cp$dy, W = W, paired = TRUE, exact = TRUE)
+# Traslacion exacta con cache: edge.Trans(exact = TRUE) intersecta poligonos por par (~20 ms en urkiola).
+# Los pesos de todos los pares hasta la mayor distancia se calculan una vez por patron, y (i, j) y (j, i)
+# comparten peso porque |W n (W + v)| = |W n (W - v)|.
+.trans_cache <- new.env()
+prepare_trans <- function(X, rmax) {
+  W <- Window(X)
+  n <- npoints(X)
+  cp <- closepairs(X, rmax, what = "all")
+  keep <- cp$i < cp$j
+  w <- if (W$type == "rectangle") edge.Trans(dx = cp$dx[keep], dy = cp$dy[keep], W = W, paired = TRUE)
+       else edge.Trans(dx = cp$dx[keep], dy = cp$dy[keep], W = W, paired = TRUE, exact = TRUE)
+  key <- c((cp$i[keep] - 1) * n + cp$j[keep], (cp$j[keep] - 1) * n + cp$i[keep])
+  assign("n", n, .trans_cache)
+  assign("w", setNames(c(w, w), key), .trans_cache)
+}
+# gi, gj: indices de los puntos de cada par en el patron completo
+exact_trans <- function(gi, gj) {
+  n <- get("n", .trans_cache)
+  unname(get("w", .trans_cache)[as.character((gi - 1) * n + gj)])
+}
 
 # K cruzada exacta con traslacion exacta en poligonos (Kmulti usa la mascara de pixeles)
 k_multi <- function(X, I, J, r) {
@@ -43,7 +62,7 @@ k_multi <- function(X, I, J, r) {
     XI <- X[I]; XJ <- X[J]
     idx <- seq_len(npoints(X))
     cp <- crosspairs(XI, XJ, max(r), what = "all", iX = idx[I], iY = idx[J])
-    w <- exact_trans(cp, W)
+    w <- exact_trans(idx[I][cp$i], idx[J][cp$j])
     tr <- cumsum(whist(cp$d, breakpts.from.r(r)$val, w)) / (sum(I) * sum(J) / area(W))
     tr[r >= diameter(W) / 2] <- NA
     out$trans <- tr
@@ -61,7 +80,7 @@ pcf_multi <- function(X, I, J, r) {
   idx <- seq_len(npoints(X))
   cp <- crosspairs(X[I], X[J], max(r) + h, what = "all", iX = idx[I], iY = idx[J])
   wiso <- edge.Ripley(ppp(cp$xi, cp$yi, window = W, check = FALSE), matrix(cp$d, ncol = 1))
-  wtr <- exact_trans(cp, W)
+  wtr <- exact_trans(idx[I][cp$i], idx[J][cp$j])
   den <- list(kernel = "epanechnikov", bw = bw, n = length(r), from = 0, to = max(r))
   la <- (nI * nJ - nIJ) / area(W)
   sew <- function(w) spatstat.explore:::sewpcf(cp$d, w, den, la, "r", fast = FALSE)$g
@@ -83,7 +102,7 @@ markconnect_exact <- function(X, i, j, r) {
   bw <- bw.nrd0(d)
   ff <- as.numeric(m[cp$i] == i & m[cp$j] == j)
   wiso <- edge.Ripley(ppp(cp$xi, cp$yi, window = W, check = FALSE), matrix(d, ncol = 1))
-  wtr <- exact_trans(cp, W)
+  wtr <- exact_trans(cp$i, cp$j)
   sm <- function(w) vapply(r, function(rr) sum(dnorm(rr - d, sd = bw) * w), 0)
   ratio <- function(w) sm(ff * w) / sm(w)
   pdef <- markconnect(X, i, j, r = r, correction = "isotropic")
@@ -106,6 +125,8 @@ fixture <- function(name, X, i, j) {
   res$rmax_k_dot <- rmax.rule("K", W, npoints(X) / area(W))
 
   rK <- r_grid(res$rmax_k_cross)
+  rKd0 <- r_grid(res$rmax_k_dot)
+  prepare_trans(X, max(rK, rKd0) + 0.15 / sqrt(sum(J) / area(W)) + 1e-9)
   res$kcross <- k_multi(X, I, J, rK)
   res$lcross_iso <- Lcross(X, i, j, r = rK, correction = "isotropic")$iso
   rKd <- r_grid(res$rmax_k_dot)
