@@ -90,6 +90,8 @@ namespace PointPattern_Pro.UI
             set
             {
                 SetProperty(ref _markField, value ?? NoMarkField);
+                NotifyPropertyChanged(nameof(CanModelMultitype));
+                NotifyPropertyChanged(nameof(ModelMarkFieldText));
                 _ = RefreshMarkTypesAsync();
             }
         }

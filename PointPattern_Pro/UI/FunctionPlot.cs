@@ -238,3 +238,16 @@ namespace PointPattern_Pro.UI
         }
     }
 }
+
+namespace PointPattern_Pro.UI
+{
+    /// <summary>Visible cuando el valor es falso (para mensajes de «no hay elementos»).</summary>
+    public sealed class InverseBoolToVisibilityConverter : System.Windows.Data.IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+            value is true ? Visibility.Collapsed : Visibility.Visible;
+
+        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+            value is Visibility v && v != Visibility.Visible;
+    }
+}
