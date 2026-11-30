@@ -5,9 +5,9 @@
         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
         xsi:schemaLocation="http://schemas.esri.com/DADF/Registry file:///C:/Program%20Files/ArcGIS/Pro/bin/ArcGIS.Desktop.Framework.xsd">
 
-  <AddInInfo id="{f2a55e07-bd84-4a90-8bf0-dc12da5a8906}" version="0.1" desktopVersion="3.7.1901" product="ArcGISPro">
+  <AddInInfo id="{f2a55e07-bd84-4a90-8bf0-dc12da5a8906}" version="0.2" desktopVersion="3.7.1901" product="ArcGISPro">
     <Name>PointPattern Pro</Name>
-    <Description>Análisis de patrones puntuales: intensidad, cuadrantes, vecino más cercano, Clark-Evans y densidad kernel.</Description>
+    <Description>Análisis de patrones puntuales: intensidad, cuadrantes, vecino más cercano, Clark-Evans, densidad kernel, funciones K, L, g, G, F y J con envolventes Monte Carlo y tests DCLF y MAD.</Description>
     <Image>Images\AddinDesktop32.png</Image>
     <Author>jalvarez</Author>
     <Company>jalvarez</Company>
@@ -21,6 +21,7 @@
         <tab id="PointPattern_Pro_Tab" caption="Patrones puntuales" keytip="PP">
           <group refID="PointPattern_Pro_DataGroup"/>
           <group refID="PointPattern_Pro_ExplorationGroup"/>
+          <group refID="PointPattern_Pro_InteractionGroup"/>
         </tab>
       </tabs>
 
@@ -32,6 +33,10 @@
           <button refID="PointPattern_Pro_NearestNeighbour" size="large"/>
           <button refID="PointPattern_Pro_Quadrats" size="large"/>
           <button refID="PointPattern_Pro_Kernel" size="large"/>
+        </group>
+        <group id="PointPattern_Pro_InteractionGroup" caption="Interacción" keytip="I">
+          <button refID="PointPattern_Pro_SummaryFunctions" size="large"/>
+          <button refID="PointPattern_Pro_Envelopes" size="large"/>
         </group>
       </groups>
 
@@ -55,6 +60,16 @@
                 loadOnClick="true" keytip="K"
                 smallImage="GenericButtonPurple16" largeImage="GenericButtonPurple32">
           <tooltip heading="Densidad kernel">Superficie de intensidad con corrección de borde, como ráster en el mapa.<disabledText /></tooltip>
+        </button>
+        <button id="PointPattern_Pro_SummaryFunctions" caption="Funciones resumen" className="PointPattern_Pro.UI.InteractionButton"
+                loadOnClick="true" keytip="F"
+                smallImage="GenericButtonRed16" largeImage="GenericButtonRed32">
+          <tooltip heading="Funciones resumen">K y L de Ripley, correlación de pares g(r), G, F y J con corrección de borde, y su gráfico.<disabledText /></tooltip>
+        </button>
+        <button id="PointPattern_Pro_Envelopes" caption="Envolventes y tests" className="PointPattern_Pro.UI.EnvelopeButton"
+                loadOnClick="true" keytip="T"
+                smallImage="GenericButtonYellow16" largeImage="GenericButtonYellow32">
+          <tooltip heading="Envolventes y tests globales">Envolventes Monte Carlo bajo CSR y tests DCLF y MAD para decidir entre CSR, agregación y regularidad.<disabledText /></tooltip>
         </button>
       </controls>
 
