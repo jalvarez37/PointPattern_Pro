@@ -95,7 +95,7 @@ namespace PointPattern_Pro.UI
 
             RefreshLayersCommand = new RelayCommand(RefreshLayers, () => true);
             ValidateCommand = new RelayCommand(async () => await RunAsync(AnalyzeData), CanRun);
-            NearestNeighbourCommand = new RelayCommand(async () => await RunAsync(AnalyzeNearestNeighbour), CanRun);
+            NearestNeighbourCommand = new RelayCommand(async () => await RunNearestNeighbourAsync(), CanRun);
             QuadratCommand = new RelayCommand(async () => await RunQuadratsAsync(), CanRun);
             SuggestGridCommand = new RelayCommand(async () => await RunAsync(SuggestGrid), CanRun);
             KernelCommand = new RelayCommand(async () => await RunKernelAsync(), CanRun);
@@ -345,16 +345,55 @@ namespace PointPattern_Pro.UI
         private static string AnalyzeData(LoadedPattern d) =>
             ExplorationReport.Summary(d.Pattern, d.Discarded, d.Duplicates, d.Unit);
 
-        private string AnalyzeNearestNeighbour(LoadedPattern d)
+        private bool _drawNearestNeighbourLines = true;
+        /// <summary>Si está marcado, el análisis agrega al mapa la capa de líneas al vecino más cercano.</summary>
+        public bool DrawNearestNeighbourLines
         {
-            var alt = SelectedAlternative.Value;
-            var x = d.Pattern;
-            var nnd = NearestNeighbour.Distances(x);
-            var ce = ClarkEvans.Compute(x, ClarkEvansCorrection.None, alt, nnd);
-            var donnelly = x.Window.IsRectangle ? ClarkEvans.Compute(x, ClarkEvansCorrection.Donnelly, alt, nnd) : null;
-            return AnalyzeData(d) + Environment.NewLine
-                 + ExplorationReport.Intensity(IntensityAnalysis.Compute(x), d.Unit) + Environment.NewLine
-                 + ExplorationReport.NearestNeighbour(nnd, ce, donnelly, d.Unit);
+            get => _drawNearestNeighbourLines;
+            set => SetProperty(ref _drawNearestNeighbourLines, value);
+        }
+
+        private async Task RunNearestNeighbourAsync()
+        {
+            if (IsRunning) return;
+            IsRunning = true;
+            try
+            {
+                var alt = SelectedAlternative.Value;
+                bool draw = DrawNearestNeighbourLines;
+                var pointLayer = PointLayer?.Layer;
+                var data = await LoadAsync();
+                Status = "Calculando…";
+                var x = data.Pattern;
+                var (text, nnd, nn) = await Task.Run(() =>
+                {
+                    var d = NearestNeighbour.Distances(x);
+                    var ce = ClarkEvans.Compute(x, ClarkEvansCorrection.None, alt, d);
+                    var donnelly = x.Window.IsRectangle ? ClarkEvans.Compute(x, ClarkEvansCorrection.Donnelly, alt, d) : null;
+                    string t = AnalyzeData(data) + Environment.NewLine
+                             + ExplorationReport.Intensity(IntensityAnalysis.Compute(x), data.Unit) + Environment.NewLine
+                             + ExplorationReport.NearestNeighbour(d, ce, donnelly, data.Unit);
+                    return (t, d, draw ? NearestNeighbour.Indices(x) : null);
+                });
+
+                if (draw)
+                {
+                    Status = "Dibujando las líneas al vecino más cercano…";
+                    string path = await NearestNeighbourLayerWriter.WriteAndAddAsync(data, nn, nnd, pointLayer);
+                    text += Environment.NewLine + $"  Capa de líneas al vecino más cercano: {path}" + Environment.NewLine;
+                }
+                Results = Header(data) + text;
+                Status = draw ? "Listo. Las líneas se agregaron al mapa (reemplazan las anteriores)." : "Listo.";
+            }
+            catch (Exception ex)
+            {
+                Status = "No se pudo completar el análisis.";
+                Results = "Error: " + ex.Message;
+            }
+            finally
+            {
+                IsRunning = false;
+            }
         }
 
         private string SuggestGrid(LoadedPattern d)

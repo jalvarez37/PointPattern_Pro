@@ -56,6 +56,9 @@
                                Text="Intensidad λ con su error estándar, distancias al vecino más cercano e índice de Clark-Evans."/>
                     <TextBlock Style="{StaticResource Label}" Text="Hipótesis alternativa"/>
                     <ComboBox ItemsSource="{Binding Alternatives}" SelectedItem="{Binding SelectedAlternative}" DisplayMemberPath="Name"/>
+                    <CheckBox Margin="0,8,0,0" Content="Dibujar líneas al vecino más cercano en el mapa"
+                              IsChecked="{Binding DrawNearestNeighbourLines}"
+                              ToolTip="Crea PP_VecinoCercano en la geodatabase del proyecto: una línea por punto, coloreada por distancia. Reemplaza la de la corrida anterior."/>
                     <Button Style="{StaticResource RunButton}" Content="Calcular" Command="{Binding NearestNeighbourCommand}"/>
                 </StackPanel>
             </TabItem>
