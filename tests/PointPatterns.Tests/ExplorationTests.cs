@@ -395,3 +395,33 @@ public class QuadratGridTests
         Assert.InRange(s.MeanExpected, 1.4, 2.8); // las celdas recortadas del borde bajan la media
     }
 }
+
+public class SilvermanArcGisTests
+{
+    [Fact]
+    public void SearchRadius_FollowsArcGisFormula()
+    {
+        // Centro medio (1, 1); SD = √(8/5); Dm = √2; √(1/ln 2)·Dm > SD, así que manda SD.
+        var pts = new[] { new PointPatterns.Geometry.Point2D(0, 0), new(2, 0), new(0, 2), new(2, 2), new(1, 1) };
+        var x = new PointPattern(pts, PointPatterns.Geometry.Window.Rectangle(-1, 3, -1, 3));
+        var s = Bandwidth.SilvermanArcGis(x);
+        Assert.Equal(Math.Sqrt(1.6), s.StandardDistance, 12);
+        Assert.Equal(Math.Sqrt(2), s.MedianDistance, 12);
+        double expected = 0.9 * Math.Sqrt(1.6) * Math.Pow(5, -0.2);
+        Assert.Equal(expected, s.SearchRadius, 12);
+        Assert.Equal(expected / Math.Sqrt(8), s.Sigma, 12);
+        // Con el kernel cuártico, el radio de soporte del add-in es el radio de búsqueda de ArcGIS.
+        Assert.Equal(s.SearchRadius, KernelProfile.Scale(KernelType.Quartic, s.Sigma), 12);
+    }
+
+    [Fact]
+    public void SearchRadius_UsesMedianTermWhenSmaller()
+    {
+        // Un punto muy alejado infla SD pero no la mediana.
+        var pts = Enumerable.Range(0, 9).Select(i => new PointPatterns.Geometry.Point2D(i % 3, i / 3)).Append(new(100, 100)).ToArray();
+        var x = new PointPattern(pts, PointPatterns.Geometry.Window.Rectangle(-1, 101, -1, 101));
+        var s = Bandwidth.SilvermanArcGis(x);
+        Assert.True(Math.Sqrt(1 / Math.Log(2)) * s.MedianDistance < s.StandardDistance);
+        Assert.Equal(0.9 * Math.Sqrt(1 / Math.Log(2)) * s.MedianDistance * Math.Pow(10, -0.2), s.SearchRadius, 12);
+    }
+}

@@ -52,6 +52,7 @@ namespace PointPattern_Pro.UI
     internal enum BandwidthMethod
     {
         Scott,
+        SilvermanArcGis,
         LikelihoodCrossValidation,
         Manual,
     }
@@ -81,6 +82,7 @@ namespace PointPattern_Pro.UI
             BandwidthMethods = new[]
             {
                 new Choice<BandwidthMethod>(BandwidthMethod.Scott, "Regla de Scott"),
+                new Choice<BandwidthMethod>(BandwidthMethod.SilvermanArcGis, "Regla de Silverman (como Kernel Density de ArcGIS)"),
                 new Choice<BandwidthMethod>(BandwidthMethod.LikelihoodCrossValidation, "Validación cruzada (verosimilitud)"),
                 new Choice<BandwidthMethod>(BandwidthMethod.Manual, "Manual"),
             };
@@ -563,6 +565,17 @@ namespace PointPattern_Pro.UI
                         case BandwidthMethod.Manual:
                             sigma = manualSigma.Value;
                             bwNote = "manual";
+                            break;
+                        case BandwidthMethod.SilvermanArcGis:
+                            var sv = Bandwidth.SilvermanArcGis(x);
+                            sigma = sv.Sigma;
+                            string u = data.Unit;
+                            bwNote = "regla de Silverman de ArcGIS: radio de búsqueda "
+                                     + sv.SearchRadius.ToString("G6", CultureInfo.CurrentCulture) + $" {u} "
+                                     + "(el de Kernel Density con su kernel cuártico; σ = radio/√8). "
+                                     + "Distancia estándar " + sv.StandardDistance.ToString("G6", CultureInfo.CurrentCulture)
+                                     + $" {u}, mediana de distancias al centro medio "
+                                     + sv.MedianDistance.ToString("G6", CultureInfo.CurrentCulture) + $" {u}";
                             break;
                         default:
                             sigma = Bandwidth.ScottIsotropic(x);

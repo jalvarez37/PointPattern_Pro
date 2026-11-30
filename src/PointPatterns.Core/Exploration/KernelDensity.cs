@@ -417,6 +417,9 @@ public static class KernelDensity
 /// <summary>Resultado de una selección de ancho de banda por validación cruzada.</summary>
 public sealed record BandwidthSelection(double Sigma, IReadOnlyList<double> Candidates, IReadOnlyList<double> Criterion, bool AtBoundary);
 
+/// <summary>Radio de búsqueda de ArcGIS (regla de Silverman), su σ equivalente y las dos distancias que lo definen.</summary>
+public sealed record SilvermanBandwidth(double SearchRadius, double Sigma, double StandardDistance, double MedianDistance);
+
 /// <summary>Selección del ancho de banda σ.</summary>
 public static class Bandwidth
 {
@@ -434,6 +437,26 @@ public static class Bandwidth
     {
         var (sx, sy) = Scott(pattern);
         return Math.Sqrt(Math.Max(sx, double.Epsilon) * Math.Max(sy, double.Epsilon));
+    }
+
+    /// <summary>
+    /// Regla de Silverman tal como la usa la herramienta Kernel Density de ArcGIS para el radio de búsqueda
+    /// por defecto: radio = 0,9 · min(SD, √(1/ln 2) · Dm) · n^(−0,2), donde SD es la distancia estándar
+    /// (con n en el denominador) y Dm la mediana de las distancias al centro medio. Ese radio es el soporte del
+    /// kernel cuártico de ArcGIS, así que el σ equivalente (desviación estándar por coordenada) es radio/√8:
+    /// con el kernel cuártico del add-in la superficie es la misma que la de ArcGIS.
+    /// </summary>
+    public static SilvermanBandwidth SilvermanArcGis(PointPattern pattern)
+    {
+        int n = pattern.Count;
+        if (n < 2) throw new InvalidOperationException("Se necesitan al menos 2 puntos.");
+        double mx = pattern.Points.Average(p => p.X), my = pattern.Points.Average(p => p.Y);
+        var d = pattern.Points.Select(p => Math.Sqrt((p.X - mx) * (p.X - mx) + (p.Y - my) * (p.Y - my))).OrderBy(v => v).ToArray();
+        double sd = Math.Sqrt(pattern.Points.Sum(p => (p.X - mx) * (p.X - mx) + (p.Y - my) * (p.Y - my)) / n);
+        double dm = n % 2 == 1 ? d[n / 2] : 0.5 * (d[n / 2 - 1] + d[n / 2]);
+        double radius = 0.9 * Math.Min(sd, Math.Sqrt(1 / Math.Log(2)) * dm) * Math.Pow(n, -0.2);
+        if (!(radius > 0)) throw new InvalidOperationException("Todos los puntos coinciden: no se puede calcular el radio.");
+        return new SilvermanBandwidth(radius, radius / Math.Sqrt(8), sd, dm);
     }
 
     /// <summary>
