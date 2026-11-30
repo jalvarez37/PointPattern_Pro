@@ -1,4 +1,4 @@
-using ArcGIS.Desktop.Framework;
+﻿using ArcGIS.Desktop.Framework;
 using ArcGIS.Desktop.Framework.Contracts;
 using ArcGIS.Desktop.Framework.Threading.Tasks;
 using ArcGIS.Desktop.Mapping;
@@ -82,6 +82,12 @@ namespace PointPattern_Pro.UI
                 new Choice<EdgeCorrection>(EdgeCorrection.Diggle, "Diggle"),
                 new Choice<EdgeCorrection>(EdgeCorrection.None, "Ninguna"),
             };
+            QuadratRules = new[]
+            {
+                new Choice<QuadratSizeRule>(QuadratSizeRule.ChiSquaredValidity, "Máximo de cuadrantes con χ² válido (esperados ≥ 5)"),
+                new Choice<QuadratSizeRule>(QuadratSizeRule.TwiceMeanArea, "Área 2|W|/n (Greig-Smith; Bailey y Gatrell)"),
+            };
+            _quadratRule = QuadratRules[0];
             _alternative = Alternatives[0];
             _kernel = Kernels[0];
             _bandwidthMethod = BandwidthMethods[0];
@@ -90,7 +96,8 @@ namespace PointPattern_Pro.UI
             RefreshLayersCommand = new RelayCommand(RefreshLayers, () => true);
             ValidateCommand = new RelayCommand(async () => await RunAsync(AnalyzeData), CanRun);
             NearestNeighbourCommand = new RelayCommand(async () => await RunAsync(AnalyzeNearestNeighbour), CanRun);
-            QuadratCommand = new RelayCommand(async () => await RunAsync(AnalyzeQuadrats), CanRun);
+            QuadratCommand = new RelayCommand(async () => await RunQuadratsAsync(), CanRun);
+            SuggestGridCommand = new RelayCommand(async () => await RunAsync(SuggestGrid), CanRun);
             KernelCommand = new RelayCommand(async () => await RunKernelAsync(), CanRun);
 
             ActiveMapViewChangedEvent.Subscribe(_ => RefreshLayersOnUi());
@@ -180,6 +187,14 @@ namespace PointPattern_Pro.UI
         public IReadOnlyList<Choice<KernelType>> Kernels { get; }
         public IReadOnlyList<Choice<BandwidthMethod>> BandwidthMethods { get; }
         public IReadOnlyList<Choice<EdgeCorrection>> EdgeCorrections { get; }
+        public IReadOnlyList<Choice<QuadratSizeRule>> QuadratRules { get; }
+
+        private Choice<QuadratSizeRule> _quadratRule;
+        public Choice<QuadratSizeRule> QuadratRule
+        {
+            get => _quadratRule;
+            set => SetProperty(ref _quadratRule, value);
+        }
 
         private Choice<Alternative> _alternative;
         public Choice<Alternative> SelectedAlternative
@@ -277,6 +292,7 @@ namespace PointPattern_Pro.UI
         public ICommand ValidateCommand { get; }
         public ICommand NearestNeighbourCommand { get; }
         public ICommand QuadratCommand { get; }
+        public ICommand SuggestGridCommand { get; }
         public ICommand KernelCommand { get; }
 
         private bool CanRun() => !IsRunning && PointLayer?.Layer != null;
@@ -341,12 +357,48 @@ namespace PointPattern_Pro.UI
                  + ExplorationReport.NearestNeighbour(nnd, ce, donnelly, d.Unit);
         }
 
-        private string AnalyzeQuadrats(LoadedPattern d)
+        private string SuggestGrid(LoadedPattern d)
         {
-            int nx = ParseInt(QuadratColumns, "columnas");
-            int ny = ParseInt(QuadratRows, "filas");
-            var r = QuadratTest.Compute(d.Pattern, nx, ny, SelectedAlternative.Value);
-            return ExplorationReport.Quadrats(r);
+            var g = QuadratGrid.Suggest(d.Pattern, QuadratRule.Value);
+            // Las cajas de texto se actualizan en el hilo de la interfaz.
+            System.Windows.Application.Current?.Dispatcher.Invoke(() =>
+            {
+                QuadratColumns = g.Columns.ToString(CultureInfo.CurrentCulture);
+                QuadratRows = g.Rows.ToString(CultureInfo.CurrentCulture);
+            });
+            return ExplorationReport.QuadratGrid(g, d.Pattern.Count);
+        }
+
+        private async Task RunQuadratsAsync()
+        {
+            if (IsRunning) return;
+            IsRunning = true;
+            try
+            {
+                int nx = ParseInt(QuadratColumns, "columnas");
+                int ny = ParseInt(QuadratRows, "filas");
+                var alternative = SelectedAlternative.Value;
+                var pointLayer = PointLayer?.Layer;
+                var data = await LoadAsync();
+                Status = "Calculando…";
+                var r = await Task.Run(() => QuadratTest.Compute(data.Pattern, nx, ny, alternative));
+
+                Status = "Creando la capa de cuadrantes…";
+                string path = await QuadratLayerWriter.WriteAndAddAsync(r, data, pointLayer);
+
+                Results = Header(data) + ExplorationReport.Quadrats(r)
+                          + Environment.NewLine + $"  Capa de cuadrantes: {path}" + Environment.NewLine;
+                Status = "Listo. La capa de cuadrantes se agregó al mapa (reemplaza la anterior).";
+            }
+            catch (Exception ex)
+            {
+                Status = "No se pudo completar el análisis.";
+                Results = "Error: " + ex.Message;
+            }
+            finally
+            {
+                IsRunning = false;
+            }
         }
 
         private async Task RunKernelAsync()

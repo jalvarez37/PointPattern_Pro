@@ -240,3 +240,53 @@ public class ExplorationTests
         Assert.Equal(1 - inHole, KernelDensity.KernelMassInWindow(w, o, new Geometry.Point2D(10, 10)), 10);
     }
 }
+
+public class QuadratGridTests
+{
+    private static PointPattern UniformSquare(int n, int seed = 1)
+    {
+        var rnd = new Random(seed);
+        var pts = Enumerable.Range(0, n).Select(_ => new PointPatterns.Geometry.Point2D(rnd.NextDouble(), rnd.NextDouble())).ToList();
+        return new PointPattern(pts, PointPatterns.Geometry.Window.Rectangle(0, 1, 0, 1));
+    }
+
+    [Fact]
+    public void ChiSquaredRule_PicksFinestGridWithExpectedCountsAtLeastFive()
+    {
+        // 100 puntos en el cuadrado unidad: 4 × 4 da 6,25 esperados; 5 × 5 daría 4 (< 5 en todos).
+        var s = QuadratGrid.Suggest(UniformSquare(100), QuadratSizeRule.ChiSquaredValidity);
+        Assert.Equal(4, s.Columns);
+        Assert.Equal(4, s.Rows);
+        Assert.True(s.MeetsChiSquaredRule);
+        Assert.Equal(6.25, s.MinExpected, 9);
+    }
+
+    [Fact]
+    public void TwiceMeanAreaRule_UsesSideSqrtTwoAOverN()
+    {
+        // lado = √(2/100) ≈ 0,1414 → 1/0,1414 ≈ 7,07 → 7 × 7.
+        var s = QuadratGrid.Suggest(UniformSquare(100), QuadratSizeRule.TwiceMeanArea);
+        Assert.Equal(7, s.Columns);
+        Assert.Equal(7, s.Rows);
+    }
+
+    [Fact]
+    public void ChiSquaredRule_KeepsCellsSquareOnElongatedWindow()
+    {
+        var rnd = new Random(3);
+        var pts = Enumerable.Range(0, 400).Select(_ => new PointPatterns.Geometry.Point2D(4 * rnd.NextDouble(), rnd.NextDouble())).ToList();
+        var x = new PointPattern(pts, PointPatterns.Geometry.Window.Rectangle(0, 4, 0, 1));
+        var s = QuadratGrid.Suggest(x, QuadratSizeRule.ChiSquaredValidity);
+        Assert.True(s.MeetsChiSquaredRule);
+        Assert.Equal(4 * s.Rows, s.Columns);
+        Assert.Equal(64, s.QuadratsInWindow); // 16 × 4: 6,25 esperados; 20 × 5 daría 4.
+    }
+
+    [Fact]
+    public void ChiSquaredRule_FallsBackWhenTooFewPoints()
+    {
+        var s = QuadratGrid.Suggest(UniformSquare(6), QuadratSizeRule.ChiSquaredValidity);
+        Assert.False(s.MeetsChiSquaredRule);
+        Assert.True(s.QuadratsInWindow >= 2);
+    }
+}

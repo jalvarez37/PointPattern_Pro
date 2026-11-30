@@ -62,7 +62,7 @@
             <TabItem Header="Cuadrantes">
                 <StackPanel Margin="6">
                     <TextBlock TextWrapping="Wrap"
-                               Text="Cuenta puntos en una grilla sobre la ventana y aplica el test χ² de Pearson frente a CSR."/>
+                               Text="Cuenta puntos en una grilla sobre la ventana, aplica el test χ² de Pearson frente a CSR y agrega los cuadrantes al mapa."/>
                     <Grid Margin="0,6,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -78,9 +78,14 @@
                             <TextBox Text="{Binding QuadratRows, UpdateSourceTrigger=PropertyChanged}"/>
                         </StackPanel>
                     </Grid>
+                    <TextBlock Style="{StaticResource Label}" Text="Criterio para la grilla óptima"/>
+                    <ComboBox ItemsSource="{Binding QuadratRules}" SelectedItem="{Binding QuadratRule}" DisplayMemberPath="Name"/>
+                    <Button Style="{StaticResource RunButton}" Content="Calcular filas y columnas óptimas" Command="{Binding SuggestGridCommand}"
+                            ToolTip="Rellena Columnas y Filas con cuadrantes casi cuadrados según el criterio elegido."/>
                     <TextBlock Style="{StaticResource Label}" Text="Hipótesis alternativa"/>
                     <ComboBox ItemsSource="{Binding Alternatives}" SelectedItem="{Binding SelectedAlternative}" DisplayMemberPath="Name"/>
-                    <Button Style="{StaticResource RunButton}" Content="Calcular" Command="{Binding QuadratCommand}"/>
+                    <Button Style="{StaticResource RunButton}" Content="Calcular y agregar capa al mapa" Command="{Binding QuadratCommand}"
+                            ToolTip="Crea PP_Cuadrantes en la geodatabase del proyecto con las estadísticas por cuadrante, coloreada por intensidad observada. Reemplaza la de la corrida anterior."/>
                 </StackPanel>
             </TabItem>
             <TabItem Header="Densidad kernel">

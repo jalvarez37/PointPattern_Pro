@@ -1,4 +1,4 @@
-using ArcGIS.Core.CIM;
+﻿using ArcGIS.Core.CIM;
 using ArcGIS.Core.Data;
 using ArcGIS.Core.Geometry;
 using ArcGIS.Desktop.Mapping;
@@ -18,7 +18,8 @@ namespace PointPattern_Pro.Data
         SpatialReference SpatialReference,
         string Unit,
         string PointLayerName,
-        string WindowDescription);
+        string WindowDescription,
+        Polygon WindowPolygon);
 
     /// <summary>Convierte capas de ArcGIS Pro en tipos del núcleo. Todos los métodos deben llamarse dentro de QueuedTask.Run.</summary>
     internal static class PatternLoader
@@ -39,15 +40,18 @@ namespace PointPattern_Pro.Data
             if (points.Count < 2) throw new InvalidOperationException("Se necesitan al menos 2 puntos.");
 
             Window window;
+            Polygon windowPolygon;
             string windowDescription;
             if (windowLayer == null)
             {
-                window = Window.Rectangle(PointPatterns.Geometry.Envelope.Of(points));
+                var e = PointPatterns.Geometry.Envelope.Of(points);
+                window = Window.Rectangle(e);
+                windowPolygon = PolygonBuilderEx.CreatePolygon(EnvelopeBuilderEx.CreateEnvelope(e.MinX, e.MinY, e.MaxX, e.MaxY, sr), sr);
                 windowDescription = "rectángulo envolvente de los puntos";
             }
             else
             {
-                window = ReadWindow(windowLayer, sr);
+                (window, windowPolygon) = ReadWindow(windowLayer, sr);
                 windowDescription = $"capa «{windowLayer.Name}»";
             }
 
@@ -55,7 +59,7 @@ namespace PointPattern_Pro.Data
             if (pattern.Count < 2) throw new InvalidOperationException("Menos de 2 puntos caen dentro de la ventana de estudio.");
 
             return new LoadedPattern(pattern, discarded, pattern.CountDuplicates(), sr, UnitAbbreviation(sr),
-                pointLayer.Name, windowDescription);
+                pointLayer.Name, windowDescription, windowPolygon);
         }
 
         private static List<Point2D> ReadPoints(FeatureLayer layer, SpatialReference sr, bool selectionOnly)
@@ -82,7 +86,7 @@ namespace PointPattern_Pro.Data
             return result;
         }
 
-        private static Window ReadWindow(FeatureLayer layer, SpatialReference sr)
+        private static (Window, Polygon) ReadWindow(FeatureLayer layer, SpatialReference sr)
         {
             if (layer.ShapeType != esriGeometryType.esriGeometryPolygon)
                 throw new InvalidOperationException("La ventana de estudio debe ser una capa de polígonos.");
@@ -115,7 +119,7 @@ namespace PointPattern_Pro.Data
                 .Select(part => part.Select(seg => new Point2D(seg.StartPoint.X, seg.StartPoint.Y)).ToList())
                 .Where(r => r.Count >= 3)
                 .ToList();
-            return Window.FromRings(rings);
+            return (Window.FromRings(rings), union);
         }
 
         private static string UnitAbbreviation(SpatialReference sr)

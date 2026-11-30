@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text;
 using PointPatterns.Statistics;
 
@@ -78,6 +78,23 @@ public static class ExplorationReport
         sb.AppendLine("  Fila Col  Observado  Esperado  Residuo");
         foreach (var q in r.Quadrats.OrderByDescending(q => q.Row).ThenBy(q => q.Column))
             sb.AppendLine($"  {q.Row + 1,4} {q.Column + 1,3} {q.Observed,10} {N(q.Expected, "0.00"),9} {N(q.PearsonResidual, "0.00"),8}");
+        return sb.ToString();
+    }
+
+    public static string QuadratGrid(QuadratGridSuggestion g, int n)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine($"GRILLA SUGERIDA: {g.Columns} columnas × {g.Rows} filas ({g.QuadratsInWindow} cuadrantes dentro de la ventana, n = {n})");
+        if (g.Rule == QuadratSizeRule.ChiSquaredValidity)
+            sb.AppendLine("  Criterio: la grilla más fina con χ² fiable (Cochran: ningún esperado < 1 y como mucho 20 % < 5).");
+        else
+            sb.AppendLine("  Criterio: área de cuadrante ≈ 2|W|/n, unos 2 puntos esperados por cuadrante (Greig-Smith; Bailey y Gatrell, 1995).");
+        sb.AppendLine($"  Esperados por cuadrante: media {N(g.MeanExpected, "0.00")}, mínimo {N(g.MinExpected, "0.00")}; {N(100 * g.ShareBelowFive, "0")} % menores que 5.");
+        if (!g.MeetsChiSquaredRule)
+            sb.AppendLine(g.Rule == QuadratSizeRule.ChiSquaredValidity
+                ? "  Aviso: hay muy pocos puntos para que la aproximación χ² sea fiable con cualquier grilla."
+                : "  Aviso: con esta grilla la aproximación χ² puede ser imprecisa; Morisita y varianza/media siguen siendo útiles.");
+        sb.AppendLine("  Las columnas y filas se copiaron arriba. Pulse «Calcular y agregar capa al mapa» para correr el test.");
         return sb.ToString();
     }
 
