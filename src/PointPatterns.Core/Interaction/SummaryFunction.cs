@@ -18,6 +18,8 @@ public enum FunctionKind
     F,
     /// <summary>J = (1 − G) / (1 − F).</summary>
     J,
+    /// <summary>Función de conexión de marcas p_ij(r) (patrones marcados).</summary>
+    MarkConnect,
 }
 
 /// <summary>Correcciones de borde.</summary>

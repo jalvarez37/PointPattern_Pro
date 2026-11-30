@@ -63,7 +63,7 @@ public static class SummaryFunctions
         return DistanceBreaks.Default(rmax);
     }
 
-    private static EdgeCorrectionKind[] Corrections(FunctionKind kind, SummaryFunctionOptions o)
+    internal static EdgeCorrectionKind[] Corrections(FunctionKind kind, SummaryFunctionOptions o)
     {
         var available = AvailableCorrections(kind);
         var wanted = o.Corrections ?? available;
@@ -269,11 +269,11 @@ public static class SummaryFunctions
         };
     }
 
-    private static double[] PoissonEmptySpace(double[] r, double lambda) =>
+    internal static double[] PoissonEmptySpace(double[] r, double lambda) =>
         r.Select(v => 1 - Math.Exp(-lambda * Math.PI * v * v)).ToArray();
 
     /// <summary>Estimadores sin corrección, de borde reducido y de Kaplan-Meier para distancias censuradas por el borde.</summary>
-    private static Dictionary<EdgeCorrectionKind, double[]> Censored(DistanceBreaks breaks, double[] dist, double[] bd,
+    internal static Dictionary<EdgeCorrectionKind, double[]> Censored(DistanceBreaks breaks, double[] dist, double[] bd,
                                                                      EdgeCorrectionKind[] corrections)
     {
         var est = new Dictionary<EdgeCorrectionKind, double[]>();
@@ -452,25 +452,9 @@ internal static class SecondOrder
                     break;
                 }
                 case EdgeCorrectionKind.Border:
-                {
                     // Kount de spatstat: pares no censurados (dᵢⱼ ≤ bᵢ) y puntos con bᵢ ≥ r.
-                    var dU = new List<double>();
-                    var bU = new List<double>();
-                    foreach (var p in pairs)
-                    {
-                        if (p.D > bd![p.I]) continue;
-                        dU.Add(p.D);
-                        bU.Add(bd[p.I]);
-                    }
-                    var nco = breaks.Histogram(dU);
-                    var ncc = breaks.Histogram(bU);
-                    var cen = breaks.Histogram(bd!, null, out _);
-                    double maxCut = breaks.Cuts[^1];
-                    double upper = bd!.Count(b => b > maxCut);
-                    DistanceBreaks.ReducedSample(nco, cen, ncc, upper, out var num, out var den);
-                    est[c] = num.Select((v, i) => v / (lambdaTo * den[i])).ToArray();
+                    est[c] = BorderKount(breaks, d, pairs.Select(p => bd![p.I]).ToArray(), bd!, lambdaTo);
                     break;
-                }
             }
         }
         return est;
@@ -487,38 +471,10 @@ internal static class SecondOrder
             ? from.AsParallel().AsOrdered().Select(w.DistanceToBoundary).ToArray()
             : null;
 
-        // Corrección cerca de 0: el kernel de un par a distancia d < h pierde la masa que cae en r < 0.
-        var zeroWeight = new double[pairs.Length];
-        for (int k = 0; k < pairs.Length; k++)
-        {
-            double t = pairs[k].D / h;
-            zeroWeight[k] = zero == PcfZeroCorrection.Weighted && t <= 1
-                ? 1 / (0.5 + 0.75 * (t - t * t * t / 3))
-                : 1;
-        }
+        var zeroWeight = ZeroWeights(pairs.Select(p => p.D).ToArray(), h, zero);
 
-        double step = r[1] - r[0];
-        double[] Smooth(double[] edge)
-        {
-            // Cada par solo aporta a los r a menos de h de su distancia (r igualmente espaciados).
-            var y = new double[r.Length];
-            for (int k = 0; k < pairs.Length; k++)
-            {
-                double dk = pairs[k].D;
-                int lo = Math.Max(0, (int)Math.Floor((dk - h) / step) - 1);
-                int hi = Math.Min(r.Length - 1, (int)Math.Ceiling((dk + h) / step) + 1);
-                double wk = edge[k] * zeroWeight[k] * 0.75;
-                for (int i = lo; i <= hi; i++)
-                {
-                    double u = (r[i] - dk) / h;
-                    if (u <= -1 || u >= 1) continue;
-                    y[i] += wk * (1 - u * u);
-                }
-            }
-            var g = new double[r.Length];
-            for (int i = 0; i < r.Length; i++) g[i] = y[i] / h / (2 * Math.PI * r[i] * pairsPerArea);
-            return g;
-        }
+        var d = pairs.Select(p => p.D).ToArray();
+        double[] Smooth(double[] edge) => SmoothPcf(d, edge, zeroWeight, r, h, pairsPerArea);
 
         var est = new Dictionary<EdgeCorrectionKind, double[]>();
         foreach (var c in corrections)
@@ -541,5 +497,67 @@ internal static class SecondOrder
             est[c] = Smooth(wt);
         }
         return est;
+    }
+
+    /// <summary>Corrección cerca de 0: el kernel de un par a distancia d &lt; h pierde la masa que cae en r &lt; 0.</summary>
+    internal static double[] ZeroWeights(double[] d, double h, PcfZeroCorrection zero)
+    {
+        var zw = new double[d.Length];
+        for (int k = 0; k < d.Length; k++)
+        {
+            double t = d[k] / h;
+            zw[k] = zero == PcfZeroCorrection.Weighted && t <= 1 ? 1 / (0.5 + 0.75 * (t - t * t * t / 3)) : 1;
+        }
+        return zw;
+    }
+
+    /// <summary>
+    /// ĝ(r) = Σ k_h(r − dₖ) wₖ / (2π r · pares/|W|) con kernel de Epanechnikov de semiancho h, en r igualmente
+    /// espaciados. Cada par solo aporta a los r a menos de h de su distancia.
+    /// </summary>
+    internal static double[] SmoothPcf(double[] d, double[] edge, double[]? zeroWeight, double[] r, double h, double pairsPerArea)
+    {
+        double step = r[1] - r[0];
+        var y = new double[r.Length];
+        for (int k = 0; k < d.Length; k++)
+        {
+            double dk = d[k];
+            int lo = Math.Max(0, (int)Math.Floor((dk - h) / step) - 1);
+            int hi = Math.Min(r.Length - 1, (int)Math.Ceiling((dk + h) / step) + 1);
+            double wk = edge[k] * (zeroWeight?[k] ?? 1) * 0.75;
+            for (int i = lo; i <= hi; i++)
+            {
+                double u = (r[i] - dk) / h;
+                if (u <= -1 || u >= 1) continue;
+                y[i] += wk * (1 - u * u);
+            }
+        }
+        var g = new double[r.Length];
+        for (int i = 0; i < r.Length; i++) g[i] = y[i] / h / (2 * Math.PI * r[i] * pairsPerArea);
+        return g;
+    }
+
+    /// <summary>
+    /// Kount de spatstat (estimador de borde de K por muestra reducida): pares no censurados (dᵢⱼ ≤ bᵢ) en el
+    /// numerador y puntos con bᵢ ≥ r en el denominador. <paramref name="lambdaTo"/> es la intensidad del segundo tipo.
+    /// </summary>
+    internal static double[] BorderKount(DistanceBreaks breaks, IReadOnlyList<double> pairD, IReadOnlyList<double> pairB,
+                                         IReadOnlyList<double> bdFrom, double lambdaTo)
+    {
+        var dU = new List<double>();
+        var bU = new List<double>();
+        for (int k = 0; k < pairD.Count; k++)
+        {
+            if (pairD[k] > pairB[k]) continue;
+            dU.Add(pairD[k]);
+            bU.Add(pairB[k]);
+        }
+        var nco = breaks.Histogram(dU);
+        var ncc = breaks.Histogram(bU);
+        var cen = breaks.Histogram(bdFrom, null, out _);
+        double maxCut = breaks.Cuts[^1];
+        double upper = bdFrom.Count(b => b > maxCut);
+        DistanceBreaks.ReducedSample(nco, cen, ncc, upper, out var num, out var den);
+        return num.Select((v, i) => v / (lambdaTo * den[i])).ToArray();
     }
 }

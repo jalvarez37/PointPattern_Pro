@@ -33,11 +33,15 @@ namespace PointPattern_Pro.Data
             _ => "SinCorreccion",
         };
 
-        public static Task<string> WriteAndAddAsync(SummaryFunction f, EdgeCorrectionKind correction, EnvelopeResult envelope) =>
+        /// <param name="tableName">Nombre de la tabla; por defecto PP_Funcion_&lt;símbolo&gt;.</param>
+        /// <param name="symbol">Símbolo de la función para los alias (p. ej. «L cruzada off→on»).</param>
+        public static Task<string> WriteAndAddAsync(SummaryFunction f, EdgeCorrectionKind correction, EnvelopeResult envelope,
+                                                    string tableName = null, string symbol = null) =>
             QueuedTask.Run(() =>
             {
                 string gdbPath = Project.Current.DefaultGeodatabasePath;
-                string name = TableName(f.Kind);
+                string name = tableName ?? TableName(f.Kind);
+                symbol ??= InteractionReport.Symbol(f.Kind);
                 string output = Path.Combine(gdbPath, name);
 
                 var map = MapView.Active?.Map;
@@ -51,9 +55,11 @@ namespace PointPattern_Pro.Data
                 var fields = new List<FieldDescription>
                 {
                     ResultLayers.Field("r", FieldType.Double, "Distancia r"),
-                    ResultLayers.Field("Observada", FieldType.Double, $"{InteractionReport.Symbol(f.Kind)} observada ({InteractionReport.CorrectionName(correction)})"),
-                    ResultLayers.Field("Teorica", FieldType.Double, "Teórica bajo CSR"),
+                    ResultLayers.Field("Observada", FieldType.Double, $"{symbol} observada ({InteractionReport.CorrectionName(correction)})"),
+                    ResultLayers.Field("Teorica", FieldType.Double, f.Kind == FunctionKind.MarkConnect ? "Teórica con marcas independientes" : "Teórica bajo CSR"),
                 };
+                bool mean = envelope != null && !envelope.UsesTheory;
+                if (mean) fields.Add(ResultLayers.Field("MediaSim", FieldType.Double, "Media de las simulaciones (referencia)"));
                 if (envelope != null)
                 {
                     fields.Add(ResultLayers.Field("Inferior", FieldType.Double, "Envolvente inferior"));
@@ -84,6 +90,7 @@ namespace PointPattern_Pro.Data
                         buffer["r"] = f.R[k];
                         buffer["Observada"] = Value(obs[k]);
                         buffer["Teorica"] = Value(f.Theo[k]);
+                        if (mean) buffer["MediaSim"] = Value(envelope.Center[k]);
                         if (envelope != null)
                         {
                             buffer["Inferior"] = Value(envelope.Lower[k]);

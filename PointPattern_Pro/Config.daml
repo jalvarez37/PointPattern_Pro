@@ -1,13 +1,13 @@
-﻿<?xml version="1.0" encoding="utf-8" ?>
+<?xml version="1.0" encoding="utf-8" ?>
 <ArcGIS defaultAssembly="PointPattern_Pro.dll"
         defaultNamespace="PointPattern_Pro"
         xmlns="http://schemas.esri.com/DADF/Registry"
         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
         xsi:schemaLocation="http://schemas.esri.com/DADF/Registry file:///C:/Program%20Files/ArcGIS/Pro/bin/ArcGIS.Desktop.Framework.xsd">
 
-  <AddInInfo id="{f2a55e07-bd84-4a90-8bf0-dc12da5a8906}" version="0.2" desktopVersion="3.7.1901" product="ArcGISPro">
+  <AddInInfo id="{f2a55e07-bd84-4a90-8bf0-dc12da5a8906}" version="0.3" desktopVersion="3.7.1901" product="ArcGISPro">
     <Name>PointPattern Pro</Name>
-    <Description>Análisis de patrones puntuales: intensidad, cuadrantes, vecino más cercano, Clark-Evans, densidad kernel, funciones K, L, g, G, F y J con envolventes Monte Carlo y tests DCLF y MAD.</Description>
+    <Description>Análisis de patrones puntuales: intensidad, cuadrantes, vecino más cercano, Clark-Evans, densidad kernel, funciones K, L, g, G, F y J con envolventes Monte Carlo y tests DCLF y MAD; patrones marcados: funciones cruzadas, conexión de marcas, riesgo relativo y segregación.</Description>
     <Image>Images\AddinDesktop32.png</Image>
     <Author>jalvarez</Author>
     <Company>jalvarez</Company>
@@ -22,6 +22,7 @@
           <group refID="PointPattern_Pro_DataGroup"/>
           <group refID="PointPattern_Pro_ExplorationGroup"/>
           <group refID="PointPattern_Pro_InteractionGroup"/>
+          <group refID="PointPattern_Pro_MarksGroup"/>
         </tab>
       </tabs>
 
@@ -37,6 +38,10 @@
         <group id="PointPattern_Pro_InteractionGroup" caption="Interacción" keytip="I">
           <button refID="PointPattern_Pro_SummaryFunctions" size="large"/>
           <button refID="PointPattern_Pro_Envelopes" size="large"/>
+        </group>
+        <group id="PointPattern_Pro_MarksGroup" caption="Marcas" keytip="M">
+          <button refID="PointPattern_Pro_CrossFunctions" size="large"/>
+          <button refID="PointPattern_Pro_RelativeRisk" size="large"/>
         </group>
       </groups>
 
@@ -70,6 +75,16 @@
                 loadOnClick="true" keytip="T"
                 smallImage="GenericButtonYellow16" largeImage="GenericButtonYellow32">
           <tooltip heading="Envolventes y tests globales">Envolventes Monte Carlo bajo CSR y tests DCLF y MAD para decidir entre CSR, agregación y regularidad.<disabledText /></tooltip>
+        </button>
+        <button id="PointPattern_Pro_CrossFunctions" caption="Funciones cruzadas" className="PointPattern_Pro.UI.CrossFunctionsButton"
+                loadOnClick="true" keytip="X"
+                smallImage="GenericButtonBlue16" largeImage="GenericButtonBlue32">
+          <tooltip heading="Funciones cruzadas">K, L, g y G cruzadas entre dos tipos (o un tipo contra todos) y conexión de marcas, con envolventes de etiquetado aleatorio o CSR independiente.<disabledText /></tooltip>
+        </button>
+        <button id="PointPattern_Pro_RelativeRisk" caption="Riesgo relativo y segregación" className="PointPattern_Pro.UI.RelativeRiskButton"
+                loadOnClick="true" keytip="R"
+                smallImage="GenericButtonGreen16" largeImage="GenericButtonGreen32">
+          <tooltip heading="Riesgo relativo y segregación">Probabilidad de cada tipo en el espacio (ráster) y test Monte Carlo de segregación espacial de tipos.<disabledText /></tooltip>
         </button>
       </controls>
 

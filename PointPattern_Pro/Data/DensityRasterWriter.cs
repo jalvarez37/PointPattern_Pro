@@ -1,4 +1,4 @@
-﻿using ArcGIS.Core.Geometry;
+using ArcGIS.Core.Geometry;
 using ArcGIS.Desktop.Core;
 using ArcGIS.Desktop.Core.Geoprocessing;
 using ArcGIS.Desktop.Framework.Threading.Tasks;
@@ -18,7 +18,8 @@ namespace PointPattern_Pro.Data
     {
         private const double NoData = -9999;
 
-        public static async Task<string> WriteAndAddAsync(DensityGrid grid, SpatialReference sr, string name)
+        /// <param name="replace">Si es verdadero, quita del mapa y borra el ráster de la corrida anterior con el mismo nombre.</param>
+        public static async Task<string> WriteAndAddAsync(DensityGrid grid, SpatialReference sr, string name, bool replace = false)
         {
             if (Math.Abs(grid.CellWidth - grid.CellHeight) > 1e-9 * grid.CellWidth)
                 throw new InvalidOperationException("El ráster necesita celdas cuadradas.");
@@ -53,6 +54,7 @@ namespace PointPattern_Pro.Data
             // 2. Conversión a ráster de geodatabase y definición de la proyección.
             string gdb = Project.Current.DefaultGeodatabasePath;
             string output = Path.Combine(gdb, name);
+            if (replace && await RemoveExistingAsync(output)) ActionLog.Info("Ráster reemplazado", output);
             await RunToolAsync("conversion.ASCIIToRaster", asc, output, "FLOAT");
             await RunToolAsync("management.DefineProjection", output, sr);
             ActionLog.Info("Ráster creado", output);
@@ -64,6 +66,42 @@ namespace PointPattern_Pro.Data
             if (map != null)
                 await QueuedTask.Run(() => LayerFactory.Instance.CreateLayer(new Uri(output), map, 0, name));
             return output;
+        }
+
+        /// <summary>Quita del mapa las capas del ráster y lo borra de la geodatabase. Devuelve verdadero si existía.</summary>
+        private static async Task<bool> RemoveExistingAsync(string output)
+        {
+            var map = MapView.Active?.Map;
+            if (map != null)
+            {
+                await QueuedTask.Run(() =>
+                {
+                    var old = map.GetLayersAsFlattenedList().OfType<RasterLayer>().Where(l =>
+                    {
+                        try
+                        {
+                            var uri = l.GetPath();
+                            return uri != null && string.Equals(Path.GetFullPath(uri.LocalPath), Path.GetFullPath(output), StringComparison.OrdinalIgnoreCase);
+                        }
+                        catch (Exception) { return false; }
+                    }).ToList();
+                    if (old.Count > 0) map.RemoveLayers(old);
+                });
+            }
+            bool exists = await QueuedTask.Run(() =>
+            {
+                try
+                {
+                    using var gdb = new ArcGIS.Core.Data.Geodatabase(new ArcGIS.Core.Data.FileGeodatabaseConnectionPath(new Uri(Path.GetDirectoryName(output))));
+                    using var raster = gdb.OpenDataset<ArcGIS.Core.Data.Raster.RasterDataset>(Path.GetFileName(output));
+                    return true;
+                }
+                catch (Exception) { return false; }
+            });
+            if (!exists) return false;
+            var values = Geoprocessing.MakeValueArray(output);
+            var result = await Geoprocessing.ExecuteToolAsync("management.Delete", values, null, null, null, GPExecuteToolFlags.None);
+            return !result.IsFailed;
         }
 
         private static async Task RunToolAsync(string tool, params object[] args)

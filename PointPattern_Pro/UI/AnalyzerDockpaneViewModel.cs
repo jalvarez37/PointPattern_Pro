@@ -1,4 +1,4 @@
-﻿using ArcGIS.Desktop.Core;
+using ArcGIS.Desktop.Core;
 using ArcGIS.Desktop.Framework;
 using ArcGIS.Desktop.Framework.Contracts;
 using ArcGIS.Desktop.Framework.Threading.Tasks;
@@ -26,6 +26,7 @@ namespace PointPattern_Pro.UI
         Quadrats = 1,
         Kernel = 2,
         Interaction = 3,
+        Marks = 4,
     }
 
     /// <summary>Una capa, o un método de geometría envolvente para la ventana, en una lista desplegable.</summary>
@@ -59,7 +60,7 @@ namespace PointPattern_Pro.UI
         Manual,
     }
 
-    /// <summary>Dockpane «Analizador de patrones»: datos de entrada, exploración (fase 1) e interacción (fase 2).</summary>
+    /// <summary>Dockpane «Analizador de patrones»: datos de entrada, exploración (fase 1), interacción (fase 2) y marcas (fase 3).</summary>
     internal partial class AnalyzerDockpaneViewModel : DockPane
     {
         private const string DockPaneId = "PointPattern_Pro_AnalyzerDockpane";
@@ -112,6 +113,7 @@ namespace PointPattern_Pro.UI
             SuggestGridCommand = new RelayCommand(async () => await RunAsync(SuggestGrid, HistoryGrid), CanRun);
             KernelCommand = new RelayCommand(async () => await RunKernelAsync(), CanRun);
             RefreshInteractionCorrections();
+            RefreshMarkCorrections();
 
             ActiveMapViewChangedEvent.Subscribe(_ => RefreshLayersOnUi());
             LayersAddedEvent.Subscribe(_ => RefreshLayersOnUi());
@@ -147,6 +149,7 @@ namespace PointPattern_Pro.UI
             {
                 SetProperty(ref _pointLayer, value);
                 _ = RefreshPopulationFieldsAsync(value?.Layer);
+                _ = RefreshMarkFieldsAsync(value?.Layer);
             }
         }
 
@@ -234,7 +237,11 @@ namespace PointPattern_Pro.UI
         public bool SelectedOnly
         {
             get => _selectedOnly;
-            set => SetProperty(ref _selectedOnly, value);
+            set
+            {
+                SetProperty(ref _selectedOnly, value);
+                if (SelectedMarkField != null) _ = RefreshMarkTypesAsync();
+            }
         }
 
         private int _selectedTab;

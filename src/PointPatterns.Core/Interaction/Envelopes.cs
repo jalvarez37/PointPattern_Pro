@@ -40,6 +40,15 @@ public sealed record EnvelopeResult
     public required double[] Lower { get; init; }
     public required double[] Upper { get; init; }
     public required EnvelopeOptions Options { get; init; }
+    /// <summary>
+    /// Verdadero si la referencia de la envolvente global y de los tests es la función teórica (CSR). Falso
+    /// cuando el modelo nulo no tiene una teórica exacta (p. ej. etiquetado aleatorio de marcas): la referencia
+    /// es entonces la media de las simulaciones, como use.theory = FALSE en spatstat.
+    /// </summary>
+    public bool UsesTheory { get; init; } = true;
+    /// <summary>Referencia en cada r: la teórica, o la media de las simulaciones si <see cref="UsesTheory"/> es falso.</summary>
+    public double[]? Reference { get; init; }
+    public double[] Center => Reference ?? Theo;
     /// <summary>Valores simulados [simulación][r]; se usan para los tests globales.</summary>
     [JsonIgnore] public double[][] Simulated { get; init; } = Array.Empty<double[]>();
 }
@@ -129,7 +138,7 @@ public static class Envelopes
     /// <summary>
     /// Simula <see cref="EnvelopeOptions.Simulations"/> patrones y evalúa en cada uno la estadística, en paralelo.
     /// </summary>
-    public static double[][] Simulate(Func<Random, PointPattern> simulate, Func<PointPattern, double[]> statistic,
+    public static double[][] Simulate<T>(Func<Random, T> simulate, Func<T, double[]> statistic,
                                       EnvelopeOptions options, CancellationToken cancel = default, IProgress<int>? progress = null)
     {
         int nsim = options.Simulations;
@@ -148,9 +157,19 @@ public static class Envelopes
     }
 
     /// <summary>Envolvente de la función observada a partir de las funciones simuladas (envelope de spatstat con use.theory).</summary>
-    public static EnvelopeResult FromSimulations(double[] r, double[] observed, double[] theo, double[][] sims, EnvelopeOptions options)
+    public static EnvelopeResult FromSimulations(double[] r, double[] observed, double[] theo, double[][] sims, EnvelopeOptions options) =>
+        FromSimulations(r, observed, theo, sims, options, useTheory: true, meanSims: null);
+
+    /// <summary>
+    /// Envolvente sin función teórica (use.theory = FALSE de spatstat): la referencia es la media de las
+    /// simulaciones. La envolvente global usa, como spatstat, un segundo grupo de simulaciones
+    /// (<paramref name="meanSims"/>) para estimar esa media sin sesgar la banda; la puntual no la necesita.
+    /// </summary>
+    public static EnvelopeResult FromSimulations(double[] r, double[] observed, double[] theo, double[][] sims, EnvelopeOptions options,
+                                                 bool useTheory, double[][]? meanSims)
     {
         int nsim = sims.Length, nr = r.Length, rank = options.Rank;
+        double[] reference = useTheory ? theo : MeanCurve(meanSims is { Length: > 0 } ? meanSims : sims, nr);
         if (rank < 1 || rank >= nsim / 2.0) throw new ArgumentException("El rango debe ser al menos 1 y menor que la mitad de las simulaciones.");
         var lo = new double[nr];
         var hi = new double[nr];
@@ -179,7 +198,7 @@ public static class Envelopes
                 double m = double.NegativeInfinity;
                 for (int k = 0; k < nr; k++)
                 {
-                    double dev = Math.Abs(sims[s][k] - theo[k]);
+                    double dev = Math.Abs(sims[s][k] - reference[k]);
                     if (!double.IsNaN(dev) && dev > m) m = dev;
                 }
                 sup[s] = m;
@@ -188,14 +207,35 @@ public static class Envelopes
             double dmax = sup[nsim - rank];
             for (int k = 0; k < nr; k++)
             {
-                lo[k] = theo[k] - dmax;
-                hi[k] = theo[k] + dmax;
+                lo[k] = reference[k] - dmax;
+                hi[k] = reference[k] + dmax;
             }
         }
         return new EnvelopeResult
         {
             R = r, Observed = observed, Theo = theo, Lower = lo, Upper = hi, Options = options, Simulated = sims,
+            UsesTheory = useTheory, Reference = useTheory ? null : reference,
         };
+    }
+
+    /// <summary>Media de las curvas en cada r, sin contar los NaN (apply(…, mean, na.rm = TRUE)).</summary>
+    internal static double[] MeanCurve(IReadOnlyList<double[]> curves, int nr)
+    {
+        var m = new double[nr];
+        for (int k = 0; k < nr; k++)
+        {
+            double s = 0;
+            int c = 0;
+            foreach (var f in curves)
+            {
+                double v = f[k];
+                if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                s += v;
+                c++;
+            }
+            m[k] = c > 0 ? s / c : double.NaN;
+        }
+        return m;
     }
 
     /// <summary>
@@ -241,13 +281,25 @@ public static class Envelopes
         int nr = r.Length - first;
         double length = nr > 1 ? rmax - rmin : 1;
 
+        // Sin teórica: referencia = media de las simulaciones y la observada, y cada curva se compara con la
+        // media de las demás, es decir (f − media)·(n+1)/n (leaveout = 1, el valor por defecto de envelopeTest).
+        int nsimAll = e.Simulated.Length;
+        double[] reference = e.Theo;
+        double factor = 1;
+        if (!e.UsesTheory)
+        {
+            var all = new List<double[]>(e.Simulated) { e.Observed };
+            reference = MeanCurve(all, r.Length);
+            factor = (nsimAll + 1.0) / nsimAll;
+        }
+
         double Stat(double[] f)
         {
             double sum = 0, max = double.NegativeInfinity;
             int count = 0;
             for (int k = first; k < r.Length; k++)
             {
-                double dev = f[k] - e.Theo[k];
+                double dev = (f[k] - reference[k]) * factor;
                 if (double.IsNaN(dev)) continue;
                 dev = alternative switch
                 {
