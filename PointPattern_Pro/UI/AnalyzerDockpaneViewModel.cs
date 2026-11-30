@@ -5,6 +5,7 @@ using ArcGIS.Desktop.Mapping;
 using ArcGIS.Desktop.Mapping.Events;
 using PointPattern_Pro.Data;
 using PointPatterns.Exploration;
+using PointPatterns.Geometry;
 using PointPatterns.Statistics;
 using System;
 using System.Collections.Generic;
@@ -25,16 +26,19 @@ namespace PointPattern_Pro.UI
         Kernel = 2,
     }
 
-    /// <summary>Una capa (o la opción «ninguna») en una lista desplegable.</summary>
+    /// <summary>Una capa, o un método de geometría envolvente para la ventana, en una lista desplegable.</summary>
     internal sealed class LayerItem
     {
-        public LayerItem(FeatureLayer layer, string name)
+        public LayerItem(FeatureLayer layer, string name, BoundingMethod method = BoundingMethod.Envelope)
         {
             Layer = layer;
             Name = name;
+            Method = method;
         }
 
         public FeatureLayer Layer { get; }
+        /// <summary>Método de geometría envolvente cuando <see cref="Layer"/> es null.</summary>
+        public BoundingMethod Method { get; }
         public string Name { get; }
         public override string ToString() => Name;
     }
@@ -138,6 +142,20 @@ namespace PointPattern_Pro.UI
             set => SetProperty(ref _windowLayer, value);
         }
 
+        private string _lastWindowKey;
+
+        private bool _showWindowOnMap = true;
+        /// <summary>Si está marcado, la ventana calculada a partir de los puntos se agrega al mapa como PP_Ventana.</summary>
+        public bool ShowWindowOnMap
+        {
+            get => _showWindowOnMap;
+            set
+            {
+                SetProperty(ref _showWindowOnMap, value);
+                _lastWindowKey = null;
+            }
+        }
+
         private bool _selectedOnly;
         public bool SelectedOnly
         {
@@ -164,6 +182,7 @@ namespace PointPattern_Pro.UI
             var map = MapView.Active?.Map;
             var layers = map?.GetLayersAsFlattenedList().OfType<FeatureLayer>().ToList() ?? new List<FeatureLayer>();
             string prevPoint = PointLayer?.Layer?.URI, prevWindow = WindowLayer?.Layer?.URI;
+            var prevMethod = WindowLayer?.Layer == null ? WindowLayer?.Method : null;
 
             PointLayers.Clear();
             foreach (var l in layers.Where(l => l.ShapeType == ArcGIS.Core.CIM.esriGeometryType.esriGeometryPoint
@@ -171,12 +190,17 @@ namespace PointPattern_Pro.UI
                 PointLayers.Add(new LayerItem(l, l.Name));
 
             WindowLayers.Clear();
-            WindowLayers.Add(new LayerItem(null, "(rectángulo envolvente de los puntos)"));
+            // Métodos de Minimum Bounding Geometry de ArcGIS, calculados sobre los puntos.
+            foreach (var m in new[] { BoundingMethod.Envelope, BoundingMethod.RectangleByArea, BoundingMethod.RectangleByWidth,
+                                      BoundingMethod.ConvexHull, BoundingMethod.Circle })
+                WindowLayers.Add(new LayerItem(null, $"({PatternLoader.BoundingMethodName(m)})", m));
             foreach (var l in layers.Where(l => l.ShapeType == ArcGIS.Core.CIM.esriGeometryType.esriGeometryPolygon))
                 WindowLayers.Add(new LayerItem(l, l.Name));
 
             PointLayer = PointLayers.FirstOrDefault(i => i.Layer.URI == prevPoint) ?? PointLayers.FirstOrDefault();
-            WindowLayer = WindowLayers.FirstOrDefault(i => i.Layer != null && i.Layer.URI == prevWindow) ?? WindowLayers[0];
+            WindowLayer = WindowLayers.FirstOrDefault(i => i.Layer != null && i.Layer.URI == prevWindow)
+                          ?? WindowLayers.FirstOrDefault(i => i.Layer == null && i.Method == prevMethod)
+                          ?? WindowLayers[0];
         }
 
         #endregion
@@ -306,8 +330,23 @@ namespace PointPattern_Pro.UI
             Status = "Leyendo capas…";
             var pointLayer = PointLayer?.Layer;
             var windowLayer = WindowLayer?.Layer;
+            var method = WindowLayer?.Method ?? BoundingMethod.Envelope;
             bool selectedOnly = SelectedOnly;
-            return await QueuedTask.Run(() => PatternLoader.Load(pointLayer, windowLayer, selectedOnly));
+            var data = await QueuedTask.Run(() => PatternLoader.Load(pointLayer, windowLayer, method, selectedOnly));
+
+            // La ventana calculada con Minimum Bounding Geometry se muestra en el mapa (PP_Ventana),
+            // solo cuando cambia: otro método, otra capa de puntos u otra selección.
+            if (windowLayer == null && ShowWindowOnMap)
+            {
+                string key = $"{pointLayer?.URI}|{method}|{data.Pattern.Count}|{data.WindowPolygon.Area:R}";
+                if (key != _lastWindowKey)
+                {
+                    Status = "Dibujando la ventana de estudio…";
+                    await WindowLayerWriter.WriteAndAddAsync(data, pointLayer);
+                    _lastWindowKey = key;
+                }
+            }
+            return data;
         }
 
         private async Task RunAsync(Func<LoadedPattern, string> analysis)

@@ -44,7 +44,10 @@
             </DockPanel>
             <CheckBox Margin="0,4,0,0" Content="Solo las entidades seleccionadas" IsChecked="{Binding SelectedOnly}"/>
             <TextBlock Style="{StaticResource Label}" Text="Ventana de estudio"/>
-            <ComboBox ItemsSource="{Binding WindowLayers}" SelectedItem="{Binding WindowLayer}" DisplayMemberPath="Name"/>
+            <ComboBox ItemsSource="{Binding WindowLayers}" SelectedItem="{Binding WindowLayer}" DisplayMemberPath="Name"
+                      ToolTip="Una capa de polígonos, o una geometría envolvente mínima de los puntos (métodos de Minimum Bounding Geometry)."/>
+            <CheckBox Margin="0,4,0,0" Content="Mostrar la ventana calculada en el mapa" IsChecked="{Binding ShowWindowOnMap}"
+                      ToolTip="Crea PP_Ventana en la geodatabase del proyecto cuando la ventana se calcula a partir de los puntos. Se reemplaza al cambiar."/>
             <Button Style="{StaticResource RunButton}" Content="Validar datos" Command="{Binding ValidateCommand}"/>
         </StackPanel>
 

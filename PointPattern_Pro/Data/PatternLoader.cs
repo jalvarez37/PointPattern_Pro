@@ -24,7 +24,19 @@ namespace PointPattern_Pro.Data
     /// <summary>Convierte capas de ArcGIS Pro en tipos del núcleo. Todos los métodos deben llamarse dentro de QueuedTask.Run.</summary>
     internal static class PatternLoader
     {
-        public static LoadedPattern Load(FeatureLayer pointLayer, FeatureLayer windowLayer, bool selectedOnly)
+        public static string BoundingMethodName(BoundingMethod method) => method switch
+        {
+            BoundingMethod.Envelope => "envolvente (extensión de los puntos)",
+            BoundingMethod.RectangleByArea => "rectángulo de área mínima",
+            BoundingMethod.RectangleByWidth => "rectángulo de ancho mínimo",
+            BoundingMethod.ConvexHull => "envolvente convexa",
+            BoundingMethod.Circle => "círculo mínimo",
+            _ => method.ToString(),
+        };
+
+        /// <param name="windowLayer">Capa de polígonos de la ventana; si es null, la ventana es la geometría envolvente de los puntos.</param>
+        /// <param name="boundingMethod">Método de geometría envolvente cuando no hay capa de ventana.</param>
+        public static LoadedPattern Load(FeatureLayer pointLayer, FeatureLayer windowLayer, BoundingMethod boundingMethod, bool selectedOnly)
         {
             if (pointLayer == null) throw new InvalidOperationException("Elija una capa de puntos.");
             if (pointLayer.ShapeType != esriGeometryType.esriGeometryPoint && pointLayer.ShapeType != esriGeometryType.esriGeometryMultipoint)
@@ -42,20 +54,26 @@ namespace PointPattern_Pro.Data
             Window window;
             Polygon windowPolygon;
             string windowDescription;
+            PointPattern pattern;
+            int discarded;
             if (windowLayer == null)
             {
-                var e = PointPatterns.Geometry.Envelope.Of(points);
-                window = Window.Rectangle(e);
-                windowPolygon = PolygonBuilderEx.CreatePolygon(EnvelopeBuilderEx.CreateEnvelope(e.MinX, e.MinY, e.MaxX, e.MaxY, sr), sr);
-                windowDescription = "rectángulo envolvente de los puntos";
+                // Geometría envolvente mínima de los puntos (como Minimum Bounding Geometry de ArcGIS).
+                // Todos los puntos quedan dentro por construcción; los del borde no se descartan por redondeo.
+                var ring = BoundingGeometry.Ring(points, boundingMethod);
+                window = BoundingGeometry.Window(points, boundingMethod);
+                windowPolygon = PolygonBuilderEx.CreatePolygon(ring.Select(p => MapPointBuilderEx.CreateMapPoint(p.X, p.Y, sr)), sr);
+                windowDescription = BoundingMethodName(boundingMethod);
+                pattern = new PointPattern(points, window);
+                discarded = 0;
             }
             else
             {
                 (window, windowPolygon) = ReadWindow(windowLayer, sr);
                 windowDescription = $"capa «{windowLayer.Name}»";
+                pattern = PointPattern.Create(points, window, out discarded);
             }
 
-            var pattern = PointPattern.Create(points, window, out int discarded);
             if (pattern.Count < 2) throw new InvalidOperationException("Menos de 2 puntos caen dentro de la ventana de estudio.");
 
             return new LoadedPattern(pattern, discarded, pattern.CountDuplicates(), sr, UnitAbbreviation(sr),
