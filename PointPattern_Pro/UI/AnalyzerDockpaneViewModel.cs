@@ -100,7 +100,7 @@ namespace PointPattern_Pro.UI
             };
             _quadratRule = QuadratRules[0];
             _alternative = Alternatives[0];
-            _kernel = Kernels[0];
+            _kernel = Kernels.First(k => k.Value == KernelType.Quartic); // como Kernel Density de ArcGIS
             _bandwidthMethod = BandwidthMethods[0];
             _edgeCorrection = EdgeCorrections[0];
 
