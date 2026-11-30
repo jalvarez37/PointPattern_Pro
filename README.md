@@ -52,6 +52,30 @@ El motor está en `src/PointPatterns.Core/Interaction`. Las funciones de pares a
 como funciones (para etiquetado aleatorio y modelos ajustados). Los resultados son registros serializables a JSON,
 pensados para la caja de herramientas de geoprocesamiento.
 
+## Fase 3: patrones marcados (marcas categóricas)
+
+Pestaña **Marcas** del analizador y grupo «Marcas» del ribbon («Funciones cruzadas» y «Riesgo relativo y
+segregación»). Se elige un campo de texto o entero de la capa de puntos como marca (especie, tipo); las entidades
+con marca nula se descartan. Las marcas numéricas continuas quedan fuera de la v1.
+
+- **Funciones cruzadas**: K, L, g y G cruzadas entre dos tipos (de i hacia j), sus versiones «punto» (tipo i
+  contra todos) y la **función de conexión de marcas** p_ij(r). Mismas correcciones de borde, mallas de r y
+  denominadores que Kcross, Lcross, pcfcross, Gcross, Kdot, pcfdot, Gdot y markconnect de spatstat.
+- **Envolventes y tests DCLF y MAD** bajo dos hipótesis nulas: **etiquetado aleatorio** (se permutan las marcas
+  entre las ubicaciones; la referencia es la media de las simulaciones y la envolvente global usa un segundo grupo
+  de simulaciones para esa media, como spatstat con `use.theory = FALSE`) y **CSR independiente** de cada tipo.
+  En el etiquetado aleatorio los pares y sus pesos de borde se calculan una sola vez.
+- **Riesgo relativo**: probabilidad de cada tipo p_k(u) = λ_k(u)/Σλ(u) con un kernel gaussiano común, como ráster
+  PP_Riesgo_<tipo> (reemplazado al recalcular). Ancho de banda por validación cruzada de verosimilitud
+  (bw.relrisk), regla de Scott o manual.
+- **Test de segregación** (segregation.test): T = Σ (p̂_k(x_u) − n_k/n)² contra etiquetados aleatorios, con el
+  aporte de cada tipo. El σ queda fijo en las simulaciones (spatstat lo vuelve a elegir si no se le da).
+- Informe con lectura en lenguaje simple y **advertencias** (etiquetado aleatorio frente a independencia,
+  agregación propia de cada tipo, asimetría de G cruzada, dependencia de p_ij de las proporciones, tipos con
+  pocos puntos, sensibilidad a σ), gráfico, tabla PP_Funcion_Lcross/Kcross/gcross/Gcross/pij/… y PP_Historial.
+
+El motor está en `src/PointPatterns.Core/Marked`.
+
 ## Validación
 
 Cada método se compara con spatstat 3.4 sobre `cells` (regular), `redwood` (agregado), `japanesepines` (CSR)
@@ -68,6 +92,7 @@ Para regenerar las referencias (requiere R con los paquetes `spatstat` y `jsonli
 ```powershell
 Rscript tools/R/generate_fixtures.R
 Rscript tools/R/generate_interaction_fixtures.R
+Rscript tools/R/generate_marked_fixtures.R
 ```
 
 En la fase 2, K, L, G, J, las envolventes y los tests DCLF y MAD coinciden con spatstat 3.5 a 1e-6 (los tests
@@ -76,6 +101,12 @@ funciones por defecto de spatstat aproximan: la traslación en ventanas poligona
 píxeles), g(r) (spatstat suaviza con FFT; aquí `fast = FALSE`) y F (spatstat mide la distancia de cada píxel con
 una transformada de distancia que se aleja hasta medio píxel). Una prueba de calibración comprueba que el test DCLF
 rechaza CSR en 3,6–6,4 % de 1000 patrones CSR al 5 %.
+
+En la fase 3 se usan `amacrine` (rectángulo, 2 tipos), `lansing` (6 especies) y 400 puntos de `urkiola` (ventana
+poligonal). K, L, g y G cruzadas y «punto», p_ij, las probabilidades en los puntos, el criterio y el σ de bw.relrisk,
+el estadístico de segregación y las envolventes y tests de etiquetado aleatorio coinciden con spatstat a 1e-6 (con
+los mismos etiquetados que usa R). Como en la fase 2, la traslación en polígonos, g cruzada (suma exacta sin FFT) y
+p_ij (suma exacta del kernel gaussiano en vez de density() con FFT) se calculan exactas en R.
 
 spatstat (GPL) solo se usa para producir valores de referencia; su código no se porta ni se distribuye.
 

@@ -1,4 +1,4 @@
-﻿using ArcGIS.Desktop.Core;
+using ArcGIS.Desktop.Core;
 using ArcGIS.Desktop.Framework;
 using PointPattern_Pro.Data;
 using PointPatterns.Exploration;
@@ -31,6 +31,10 @@ namespace PointPattern_Pro.UI
             "InteractionFunction", "InteractionCorrection", "InteractionRMax", "Stoyan", "ShowLMinusR",
             "UseEnvelope", "EnvelopeSimulations", "EnvelopeType", "EnvelopeFixedCount", "EnvelopeSeed",
             "UseGlobalTests", "InteractionAlternative", "SaveFunctionTable", "Plot",
+            "MarkField", "MarkAnalysis", "MarkFunction", "MarkTypeI", "MarkTypeJ", "MarkCorrection", "MarkRMax", "MarkStoyan",
+            "MarkShowLMinusR", "MarkUseEnvelope", "MarkNullModel", "MarkEnvelopeType", "MarkSimulations", "MarkSeed", "MarkFixedCount",
+            "MarkGlobalTests", "MarkAlternative", "MarkSaveTable", "MarkPlot",
+            "RiskType", "RiskBandwidth", "RiskSigma", "RiskCellSize", "RiskSurfaces", "RiskSegregationTest", "RiskSimulations",
             "Status", "Results",
         };
 
@@ -45,6 +49,11 @@ namespace PointPattern_Pro.UI
             nameof(InteractionFunction), nameof(InteractionCorrection), nameof(InteractionRMax), nameof(Stoyan), nameof(ShowLMinusR),
             nameof(UseEnvelope), nameof(EnvelopeSimulations), nameof(EnvelopeTypeChoice), nameof(EnvelopeFixedCount), nameof(EnvelopeSeed),
             nameof(UseGlobalTests), nameof(InteractionAlternative), nameof(SaveFunctionTable), nameof(Plot),
+            nameof(MarkField), nameof(MarkAnalysisChoice), nameof(MarkFunction), nameof(MarkTypeI), nameof(MarkTypeJ), nameof(MarkCorrection),
+            nameof(MarkRMax), nameof(MarkStoyan), nameof(MarkShowLMinusR), nameof(MarkUseEnvelope), nameof(MarkNullModel), nameof(MarkEnvelopeType),
+            nameof(MarkSimulations), nameof(MarkSeed), nameof(MarkFixedCount), nameof(MarkGlobalTests), nameof(MarkAlternative), nameof(MarkSaveTable),
+            nameof(MarkPlot), nameof(RiskType), nameof(RiskBandwidthChoice), nameof(RiskSigma), nameof(RiskCellSize), nameof(RiskSurfaces),
+            nameof(RiskSegregationTest), nameof(RiskSimulations),
         };
 
         // Capas y campo guardados que todavía no se encontraron (el mapa puede no estar activo al abrir el proyecto).
@@ -103,7 +112,33 @@ namespace PointPattern_Pro.UI
                 ["UseGlobalTests"] = UseGlobalTests.ToString(inv),
                 ["InteractionAlternative"] = InteractionAlternative.Value.ToString(),
                 ["SaveFunctionTable"] = SaveFunctionTable.ToString(inv),
-                ["Plot"] = SerializePlot(),
+                ["Plot"] = SerializePlot(Plot),
+                ["MarkField"] = SelectedMarkField ?? _pendingMarkField ?? "",
+                ["MarkAnalysis"] = MarkAnalysisChoice.Value.ToString(),
+                ["MarkFunction"] = MarkFunction.Value.ToString(),
+                ["MarkTypeI"] = MarkTypeI?.Value ?? _pendingTypeI,
+                ["MarkTypeJ"] = MarkTypeJ?.Value ?? _pendingTypeJ,
+                ["MarkCorrection"] = MarkCorrection?.Value.ToString(),
+                ["MarkRMax"] = MarkRMax,
+                ["MarkStoyan"] = MarkStoyan,
+                ["MarkShowLMinusR"] = MarkShowLMinusR.ToString(inv),
+                ["MarkUseEnvelope"] = MarkUseEnvelope.ToString(inv),
+                ["MarkNullModel"] = MarkNullModel.Value.ToString(),
+                ["MarkEnvelopeType"] = MarkEnvelopeType.Value.ToString(),
+                ["MarkSimulations"] = MarkSimulations,
+                ["MarkSeed"] = MarkSeed,
+                ["MarkFixedCount"] = MarkFixedCount.ToString(inv),
+                ["MarkGlobalTests"] = MarkGlobalTests.ToString(inv),
+                ["MarkAlternative"] = MarkAlternative.Value.ToString(),
+                ["MarkSaveTable"] = MarkSaveTable.ToString(inv),
+                ["MarkPlot"] = SerializePlot(MarkPlot),
+                ["RiskType"] = RiskType?.Value ?? _pendingRiskType,
+                ["RiskBandwidth"] = RiskBandwidthChoice.Value.ToString(),
+                ["RiskSigma"] = RiskSigma,
+                ["RiskCellSize"] = RiskCellSize,
+                ["RiskSurfaces"] = RiskSurfaces.ToString(inv),
+                ["RiskSegregationTest"] = RiskSegregationTest.ToString(inv),
+                ["RiskSimulations"] = RiskSimulations,
                 ["Status"] = Status,
                 ["Results"] = Results,
             };
@@ -159,7 +194,37 @@ namespace PointPattern_Pro.UI
                 if (Get("Stoyan") is string sto && !string.IsNullOrEmpty(sto)) Stoyan = sto;
                 if (Get("EnvelopeSimulations") is string es && !string.IsNullOrEmpty(es)) EnvelopeSimulations = es;
                 if (Get("EnvelopeSeed") is string seed) EnvelopeSeed = seed;
-                RestorePlot(Get("Plot"));
+                Plot = DeserializePlot(Get("Plot"));
+
+                // Marcas
+                MarkAnalysisChoice = Pick(MarkAnalyses, "MarkAnalysis", MarkAnalysisChoice);
+                if (Enum.TryParse(Get("MarkCorrection"), out PointPatterns.Interaction.EdgeCorrectionKind mc)) _pendingMarkCorrection = mc;
+                MarkFunction = Pick(MarkFunctions, "MarkFunction", MarkFunction);
+                if (_pendingMarkCorrection != null) RefreshMarkCorrections();
+                MarkNullModel = Pick(MarkNullModels, "MarkNullModel", MarkNullModel);
+                MarkEnvelopeType = Pick(EnvelopeTypes, "MarkEnvelopeType", MarkEnvelopeType);
+                MarkAlternative = Pick(MarkAlternatives, "MarkAlternative", MarkAlternative);
+                RiskBandwidthChoice = Pick(RiskBandwidths, "RiskBandwidth", RiskBandwidthChoice);
+                if (Bool("MarkShowLMinusR") is bool mlr) MarkShowLMinusR = mlr;
+                if (Bool("MarkUseEnvelope") is bool mue) MarkUseEnvelope = mue;
+                if (Bool("MarkFixedCount") is bool mfc) MarkFixedCount = mfc;
+                if (Bool("MarkGlobalTests") is bool mgt) MarkGlobalTests = mgt;
+                if (Bool("MarkSaveTable") is bool mst) MarkSaveTable = mst;
+                if (Bool("RiskSurfaces") is bool rs) RiskSurfaces = rs;
+                if (Bool("RiskSegregationTest") is bool rst) RiskSegregationTest = rst;
+                if (Get("MarkRMax") is string mrm) MarkRMax = mrm;
+                if (Get("MarkStoyan") is string msto && !string.IsNullOrEmpty(msto)) MarkStoyan = msto;
+                if (Get("MarkSimulations") is string msim && !string.IsNullOrEmpty(msim)) MarkSimulations = msim;
+                if (Get("MarkSeed") is string mseed) MarkSeed = mseed;
+                if (Get("RiskSigma") is string rsg) RiskSigma = rsg;
+                if (Get("RiskCellSize") is string rcs) RiskCellSize = rcs;
+                if (Get("RiskSimulations") is string rsim && !string.IsNullOrEmpty(rsim)) RiskSimulations = rsim;
+                MarkPlot = DeserializePlot(Get("MarkPlot"));
+                string NonEmpty(string key) => string.IsNullOrEmpty(Get(key)) ? null : Get(key);
+                _pendingMarkField = NonEmpty("MarkField");
+                _pendingTypeI = NonEmpty("MarkTypeI");
+                _pendingTypeJ = NonEmpty("MarkTypeJ");
+                _pendingRiskType = NonEmpty("RiskType");
                 if (Get("Status") is string st && !string.IsNullOrEmpty(st)) Status = st + " (restaurado del proyecto)";
 
                 _pendingPointUri = Get("PointLayer");
@@ -198,6 +263,10 @@ namespace PointPattern_Pro.UI
                     break;
                 case HistoryInteraction:
                     parts.Add(DescribeInteraction());
+                    break;
+                case HistoryMarkCross:
+                case HistoryMarkRisk:
+                    parts.Add(DescribeMarks(analysis));
                     break;
                 case HistoryKernel:
                     parts.Add("kernel: " + Kernel?.Name);

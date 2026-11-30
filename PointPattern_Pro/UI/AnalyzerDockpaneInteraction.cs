@@ -185,21 +185,22 @@ namespace PointPattern_Pro.UI
         public ICommand CancelCommand => _cancelCommand ??= new RelayCommand(() => _cancel?.Cancel(), () => IsRunning && _cancel != null);
         private ICommand _cancelCommand;
 
-        public ICommand SavePlotCommand => _savePlotCommand ??= new RelayCommand(SavePlot, () => HasPlot);
+        public ICommand SavePlotCommand => _savePlotCommand ??= new RelayCommand(() => SavePlotAs(Plot), () => HasPlot);
         private ICommand _savePlotCommand;
 
-        private void SavePlot()
+        private void SavePlotAs(PlotData plot)
         {
             try
             {
+                string stem = new string((plot?.Title ?? "funcion").Split(':')[0].Select(ch => char.IsLetterOrDigit(ch) ? ch : '_').ToArray()).Trim('_');
                 var dlg = new Microsoft.Win32.SaveFileDialog
                 {
                     Filter = "Imagen PNG (*.png)|*.png",
-                    FileName = "PP_" + (Plot?.Title ?? "funcion").Split(' ')[0] + ".png",
+                    FileName = "PP_" + stem + ".png",
                     InitialDirectory = Project.Current?.HomeFolderPath ?? "",
                 };
                 if (dlg.ShowDialog() != true) return;
-                FunctionPlot.SavePng(Plot, dlg.FileName);
+                FunctionPlot.SavePng(plot, dlg.FileName);
                 Status = "Gráfico guardado en " + dlg.FileName;
                 ActionLog.Info("Gráfico guardado", dlg.FileName);
             }
@@ -352,13 +353,13 @@ namespace PointPattern_Pro.UI
             NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
         };
 
-        private string SerializePlot() => _plot == null ? "" : JsonSerializer.Serialize(_plot, PlotJson);
+        private static string SerializePlot(PlotData plot) => plot == null ? "" : JsonSerializer.Serialize(plot, PlotJson);
 
-        private void RestorePlot(string json)
+        private static PlotData DeserializePlot(string json)
         {
-            if (string.IsNullOrEmpty(json)) { Plot = null; return; }
-            try { Plot = JsonSerializer.Deserialize<PlotData>(json, PlotJson); }
-            catch (Exception) { Plot = null; }
+            if (string.IsNullOrEmpty(json)) return null;
+            try { return JsonSerializer.Deserialize<PlotData>(json, PlotJson); }
+            catch (Exception) { return null; }
         }
 
         private string DescribeInteraction()

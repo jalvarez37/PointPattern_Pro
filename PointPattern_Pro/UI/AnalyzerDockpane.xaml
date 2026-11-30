@@ -201,6 +201,143 @@
                             Visibility="{Binding HasPlot, Converter={StaticResource BoolToVis}}"/>
                 </StackPanel>
             </TabItem>
+            <TabItem Header="Marcas">
+                <StackPanel Margin="6">
+                    <TextBlock TextWrapping="Wrap"
+                               Text="Patrones con marcas categóricas (especies, tipos): asociación entre tipos, probabilidad de cada tipo en el espacio y segregación."/>
+                    <TextBlock Style="{StaticResource Label}" Text="Campo de marca (especie o tipo)"/>
+                    <ComboBox ItemsSource="{Binding MarkFields}" SelectedItem="{Binding MarkField}"
+                              ToolTip="Campo de texto o entero de la capa de puntos. Las entidades con marca nula se descartan. Las marcas numéricas continuas no están incluidas en esta versión."/>
+                    <TextBlock Margin="0,2,0,0" Text="{Binding MarkTypesSummary}" TextWrapping="Wrap" FontSize="11"/>
+                    <TextBlock Style="{StaticResource Label}" Text="Análisis"/>
+                    <ComboBox ItemsSource="{Binding MarkAnalyses}" SelectedItem="{Binding MarkAnalysisChoice}" DisplayMemberPath="Name"/>
+
+                    <!-- Funciones cruzadas -->
+                    <StackPanel Visibility="{Binding IsCrossAnalysis, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Style="{StaticResource Label}" Text="Función"/>
+                        <ComboBox ItemsSource="{Binding MarkFunctions}" SelectedItem="{Binding MarkFunction}" DisplayMemberPath="Name"
+                                  ToolTip="Cruzadas: puntos de tipo j alrededor de los de tipo i. «Punto»: tipo i contra todos los puntos. p_ij(r): con qué frecuencia un par a distancia r es (i, j)."/>
+                        <CheckBox Margin="0,4,0,0" Content="Graficar L(r) − r" IsChecked="{Binding MarkShowLMinusR}"
+                                  Visibility="{Binding IsMarkL, Converter={StaticResource BoolToVis}}"/>
+                        <Grid Margin="0,6,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="12"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Tipo i (desde)"/>
+                                <ComboBox ItemsSource="{Binding MarkTypes}" SelectedItem="{Binding MarkTypeI}" DisplayMemberPath="Name"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Visibility="{Binding NeedsTypeJ, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="Tipo j (hacia)"/>
+                                <ComboBox ItemsSource="{Binding MarkTypes}" SelectedItem="{Binding MarkTypeJ}" DisplayMemberPath="Name"/>
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock Style="{StaticResource Label}" Text="Corrección de borde"/>
+                        <ComboBox ItemsSource="{Binding MarkCorrections}" SelectedItem="{Binding MarkCorrection}" DisplayMemberPath="Name"/>
+                        <Grid Margin="0,6,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="12"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="r máximo (vacío = automático)"/>
+                                <TextBox Text="{Binding MarkRMax, UpdateSourceTrigger=PropertyChanged}"
+                                         ToolTip="En unidades del mapa. Automático: regla de spatstat con la intensidad del tipo j."/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Visibility="{Binding IsMarkPcf, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="Coeficiente de Stoyan"/>
+                                <TextBox Text="{Binding MarkStoyan, UpdateSourceTrigger=PropertyChanged}"
+                                         ToolTip="Semiancho del kernel: h = c / √λ_j."/>
+                            </StackPanel>
+                        </Grid>
+
+                        <CheckBox Margin="0,10,0,0" FontWeight="SemiBold" Content="Envolventes Monte Carlo" IsChecked="{Binding MarkUseEnvelope}"/>
+                        <StackPanel Margin="18,2,0,0" IsEnabled="{Binding MarkUseEnvelope}">
+                            <TextBlock Style="{StaticResource Label}" Text="Hipótesis nula"/>
+                            <ComboBox ItemsSource="{Binding MarkNullModels}" SelectedItem="{Binding MarkNullModel}" DisplayMemberPath="Name"
+                                      ToolTip="Etiquetado aleatorio: deja las ubicaciones y permuta las marcas (¿los tipos se reparten al azar entre los puntos?). CSR independiente: cada tipo completamente aleatorio y sin relación con los demás."/>
+                            <TextBlock Style="{StaticResource Label}" Text="Tipo de envolvente"/>
+                            <ComboBox ItemsSource="{Binding EnvelopeTypes}" SelectedItem="{Binding MarkEnvelopeType}" DisplayMemberPath="Name"
+                                      ToolTip="Con etiquetado aleatorio, la envolvente global usa el doble de simulaciones (la mitad estima la media de referencia), como spatstat."/>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="12"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Simulaciones"/>
+                                    <TextBox Text="{Binding MarkSimulations, UpdateSourceTrigger=PropertyChanged}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Semilla (vacío = nueva)"/>
+                                    <TextBox Text="{Binding MarkSeed, UpdateSourceTrigger=PropertyChanged}"
+                                             ToolTip="La semilla usada queda en el informe y en PP_Historial. También se usa en el test de segregación."/>
+                                </StackPanel>
+                            </Grid>
+                            <CheckBox Margin="0,6,0,0" Content="Cada tipo con su número de puntos" IsChecked="{Binding MarkFixedCount}"
+                                      Visibility="{Binding IsIndependentCsr, Converter={StaticResource BoolToVis}}"/>
+                            <CheckBox Margin="0,6,0,0" Content="Tests globales DCLF y MAD" IsChecked="{Binding MarkGlobalTests}"/>
+                            <TextBlock Style="{StaticResource Label}" Text="Hipótesis alternativa de los tests"/>
+                            <ComboBox ItemsSource="{Binding MarkAlternatives}" SelectedItem="{Binding MarkAlternative}" DisplayMemberPath="Name"/>
+                        </StackPanel>
+                        <CheckBox Margin="0,10,0,0" Content="Guardar la tabla de la función y agregarla al mapa" IsChecked="{Binding MarkSaveTable}"
+                                  ToolTip="Crea PP_Funcion_Lcross (o Kcross, gcross, Gcross, pij, Ldot…) en la geodatabase del proyecto. Reemplaza la de la corrida anterior de la misma función."/>
+                    </StackPanel>
+
+                    <!-- Riesgo relativo y segregación -->
+                    <StackPanel Visibility="{Binding IsRiskAnalysis, Converter={StaticResource BoolToVis}}">
+                        <CheckBox Margin="0,8,0,0" Content="Superficies de probabilidad de cada tipo" IsChecked="{Binding RiskSurfaces}"
+                                  ToolTip="Crea PP_Riesgo_&lt;tipo&gt; (ráster de 0 a 1) en la geodatabase del proyecto. Se reemplaza en cada corrida."/>
+                        <StackPanel Margin="18,2,0,0" IsEnabled="{Binding RiskSurfaces}">
+                            <TextBlock Style="{StaticResource Label}" Text="Tipo"/>
+                            <ComboBox ItemsSource="{Binding RiskTypes}" SelectedItem="{Binding RiskType}" DisplayMemberPath="Name"/>
+                            <TextBlock Style="{StaticResource Label}" Text="Tamaño de celda (vacío = automático)"/>
+                            <TextBox Text="{Binding RiskCellSize, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Label}" Text="Ancho de banda σ (kernel gaussiano común)"/>
+                        <ComboBox ItemsSource="{Binding RiskBandwidths}" SelectedItem="{Binding RiskBandwidthChoice}" DisplayMemberPath="Name"
+                                  ToolTip="La validación cruzada elige σ para predecir el tipo de cada punto a partir de sus vecinos (bw.relrisk de spatstat)."/>
+                        <TextBox Margin="0,4,0,0" Text="{Binding RiskSigma, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsManualRiskSigma}"
+                                 ToolTip="En unidades del mapa. Se rellena con el valor usado en la última corrida."/>
+                        <CheckBox Margin="0,10,0,0" Content="Test de segregación (Monte Carlo)" IsChecked="{Binding RiskSegregationTest}"
+                                  ToolTip="Compara la variación espacial de las probabilidades con la de etiquetados aleatorios (segregation.test de spatstat)."/>
+                        <Grid Margin="18,4,0,0" IsEnabled="{Binding RiskSegregationTest}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="12"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Simulaciones"/>
+                                <TextBox Text="{Binding RiskSimulations, UpdateSourceTrigger=PropertyChanged}"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="Semilla (vacío = nueva)"/>
+                                <TextBox Text="{Binding MarkSeed, UpdateSourceTrigger=PropertyChanged}"/>
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal">
+                        <Button Style="{StaticResource RunButton}" Content="Calcular" Command="{Binding MarkCommand}"/>
+                        <Button Style="{StaticResource RunButton}" Margin="8,10,0,0" Content="Cancelar" Command="{Binding CancelCommand}"
+                                Visibility="{Binding IsRunning, Converter={StaticResource BoolToVis}}"/>
+                    </StackPanel>
+
+                    <StackPanel Visibility="{Binding IsCrossAnalysis, Converter={StaticResource BoolToVis}}">
+                        <Border Margin="0,12,0,0" BorderThickness="1" BorderBrush="#40808080"
+                                Visibility="{Binding HasMarkPlot, Converter={StaticResource BoolToVis}}">
+                            <local:FunctionPlot Data="{Binding MarkPlot}" Height="280" Foreground="{DynamicResource Esri_TextStyleDefaultBrush}"/>
+                        </Border>
+                        <Button Style="{StaticResource RunButton}" Margin="0,4,0,0" Content="Guardar gráfico como imagen…" Command="{Binding SaveMarkPlotCommand}"
+                                Visibility="{Binding HasMarkPlot, Converter={StaticResource BoolToVis}}"/>
+                    </StackPanel>
+                </StackPanel>
+            </TabItem>
         </TabControl>
 
         <!-- Estado -->
