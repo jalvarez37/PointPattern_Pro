@@ -19,8 +19,11 @@ namespace PointPattern_Pro.Data
         private const double NoData = -9999;
 
         /// <param name="replace">Si es verdadero, quita del mapa y borra el ráster de la corrida anterior con el mismo nombre.</param>
-        public static async Task<string> WriteAndAddAsync(DensityGrid grid, SpatialReference sr, string name, bool replace = false)
+        /// <param name="scale">Unidades del mapa por unidad del informe: la extensión se lleva a las coordenadas del mapa
+        /// (los valores quedan por unidad² del informe).</param>
+        public static async Task<string> WriteAndAddAsync(DensityGrid grid, SpatialReference sr, string name, bool replace = false, double scale = 1)
         {
+            grid = grid.Scaled(scale);
             if (Math.Abs(grid.CellWidth - grid.CellHeight) > 1e-9 * grid.CellWidth)
                 throw new InvalidOperationException("El ráster necesita celdas cuadradas.");
 

@@ -357,12 +357,33 @@ namespace PointPattern_Pro.UI
             if (_pendingCovariates != null && _pendingCovariates.Keys.All(k => items.Any(i => i.Uri == k))) _pendingCovariates = null;
             HasModelCovariates = ModelCovariates.Count > 0;
             RefreshLurkingChoices();
+            RefreshEffectChoices();
+            RefreshWorkshopLayers();
         }
 
         private void OnCovariateChanged()
         {
             RefreshLurkingChoices();
+            RefreshEffectChoices();
             MarkDirty();
+        }
+
+        /// <summary>Covariables marcadas para el modelo (las que admiten gráfico de efecto).</summary>
+        public ObservableCollection<string> EffectCovariates { get; } = new();
+
+        private string _modelEffectCovariate;
+        public string ModelEffectCovariate { get => _modelEffectCovariate; set => SetProperty(ref _modelEffectCovariate, value); }
+
+        private void RefreshEffectChoices()
+        {
+            string prev = _modelEffectCovariate;
+            var wanted = ModelCovariates.Where(c => c.IsSelected).Select(c => c.Key).ToList();
+            if (!EffectCovariates.SequenceEqual(wanted))
+            {
+                EffectCovariates.Clear();
+                foreach (var w in wanted) EffectCovariates.Add(w);
+            }
+            ModelEffectCovariate = EffectCovariates.Contains(prev) ? prev : EffectCovariates.FirstOrDefault();
         }
 
         private void RefreshLurkingChoices()
@@ -396,9 +417,9 @@ namespace PointPattern_Pro.UI
                             ?? throw new InvalidOperationException($"La capa «{item.LayerName}» ya no está en el mapa activo.");
                 Status = $"Leyendo la covariable «{item.LayerName}»…";
                 if (layer is RasterLayer rl)
-                    result[item.Key] = await CovariateLoader.ReadRasterAsync(rl, item.Key, data.SpatialReference, data.Pattern.Window);
+                    result[item.Key] = await CovariateLoader.ReadRasterAsync(rl, item.Key, data.SpatialReference, data.Pattern.Window, data.Scale);
                 else if (layer is FeatureLayer fl)
-                    result[item.Key] = await QueuedTask.Run(() => CovariateLoader.ReadDistance(fl, item.Key, data.SpatialReference));
+                    result[item.Key] = await QueuedTask.Run(() => CovariateLoader.ReadDistance(fl, item.Key, data.SpatialReference, data.Scale));
             }
             return result;
         }
@@ -548,6 +569,9 @@ namespace PointPattern_Pro.UI
             var envOptions = envelope ? new EnvelopeOptions { Simulations = nsim, Type = ModelEnvelopeType.Value, Seed = _modelRunSeed.Value } : null;
             bool tests = envelope && ModelGlobalTests;
             bool saveTable = ModelSaveTable;
+            var envFn = ModelEnvelopeFunctionChoice.Value;
+            bool effect = ModelEffect;
+            string effectKey = ModelEffectCovariate;
 
             // Datos
             LoadedPattern data;
@@ -604,7 +628,17 @@ namespace PointPattern_Pro.UI
                 SummaryFunction obs = null;
                 EnvelopeResult env = null;
                 GlobalTestResult dclf = null, mad = null;
-                if (envOptions != null)
+                if (envOptions != null && envFn != ModelEnvelopeFunction.L)
+                {
+                    (obs, env) = ProcessEnvelopes.Function(m, x, envFn == ModelEnvelopeFunction.G ? FunctionKind.G : FunctionKind.F,
+                                                           new SummaryFunctionOptions(), envOptions, token, progress);
+                    if (tests)
+                    {
+                        dclf = Envelopes.Dclf(env);
+                        mad = Envelopes.Mad(env);
+                    }
+                }
+                else if (envOptions != null)
                 {
                     var fo = new SummaryFunctionOptions { Corrections = new[] { EdgeCorrectionKind.Isotropic } };
                     obs = ModelEnvelopes.Observed(m, x, FunctionKind.L, fo);
@@ -625,12 +659,12 @@ namespace PointPattern_Pro.UI
             {
                 token.ThrowIfCancellationRequested();
                 Status = $"Guardando {name}…";
-                outputs.Add(await DensityRasterWriter.WriteAndAddAsync(grid, data.SpatialReference, name, replace: true));
+                outputs.Add(await DensityRasterWriter.WriteAndAddAsync(grid, data.SpatialReference, name, replace: true, scale: data.Scale));
             }
             if (r.res != null)
             {
                 Status = "Guardando PP_Residuos_Poisson…";
-                outputs.Add(await DensityRasterWriter.WriteAndAddAsync(r.res, data.SpatialReference, "PP_Residuos_Poisson", replace: true));
+                outputs.Add(await DensityRasterWriter.WriteAndAddAsync(r.res, data.SpatialReference, "PP_Residuos_Poisson", replace: true, scale: data.Scale));
             }
             string coefPath = null;
             if (saveTable)
@@ -642,8 +676,11 @@ namespace PointPattern_Pro.UI
             string envPath = null;
             if (r.env != null)
             {
-                Status = "Guardando la tabla de L inhomogénea…";
-                envPath = await FunctionTableWriter.WriteAndAddAsync(r.obs, EdgeCorrectionKind.Isotropic, r.env, "PP_Funcion_Linhom", "L inhomogénea");
+                Status = "Guardando la tabla de la función del modelo…";
+                string sym = InteractionReport.Symbol(r.obs.Kind);
+                envPath = envFn == ModelEnvelopeFunction.L
+                    ? await FunctionTableWriter.WriteAndAddAsync(r.obs, EdgeCorrectionKind.Isotropic, r.env, "PP_Funcion_Linhom", "L inhomogénea")
+                    : await FunctionTableWriter.WriteAndAddAsync(r.obs, r.obs.Preferred, r.env, $"PP_Funcion_{sym}_Modelo", $"{sym} del modelo");
                 outputs.Add(envPath);
             }
 
@@ -673,7 +710,16 @@ namespace PointPattern_Pro.UI
             report.Append(ModelReport.Describe(model, data.Unit, r.drops, r.vsHom, warnings));
             if (r.qt != null) report.AppendLine().Append(ModelReport.QuadratTest(r.qt));
             if (r.lk != null) report.AppendLine().Append(ModelReport.Lurking(r.lk));
-            if (r.env != null) report.AppendLine().Append(ModelReport.Envelope(r.obs, r.env, EdgeCorrectionKind.Isotropic, r.dclf, r.mad, data.Unit));
+            if (r.env != null)
+                report.AppendLine().Append(envFn == ModelEnvelopeFunction.L
+                    ? ModelReport.Envelope(r.obs, r.env, EdgeCorrectionKind.Isotropic, r.dclf, r.mad, data.Unit)
+                    : WorkshopReport.FunctionEnvelope(r.obs.Kind, r.env, r.dclf, r.mad, data.Unit, "el modelo ajustado"));
+            if (effect)
+            {
+                var (eff, effPlot) = BuildEffect(model, effectKey, data.Unit);
+                report.AppendLine().Append(WorkshopReport.Effect(eff, data.Unit, effPlot.Extra != null ? _lastRho : null));
+                EffectPlot = effPlot;
+            }
             if (r.res != null)
                 report.AppendLine().AppendLine($"RESIDUOS SUAVIZADOS (kernel gaussiano σ = {N(sigma)} {data.Unit}): PP_Residuos_Poisson")
                       .AppendLine("  Positivo: más puntos que los que predice el modelo (por unidad de área); negativo: menos. Zonas extensas con el mismo")
@@ -686,7 +732,8 @@ namespace PointPattern_Pro.UI
             Results = report.ToString();
 
             // Gráfico: la envolvente si se calculó; si no, la variable al acecho.
-            ModelPlot = r.env != null ? BuildModelEnvelopePlot(r.obs, r.env, data.Unit)
+            ModelPlot = r.env != null ? (envFn == ModelEnvelopeFunction.L ? BuildModelEnvelopePlot(r.obs, r.env, data.Unit)
+                                                                        : BuildFunctionEnvelopePlot(r.obs, r.env, data.Unit, model.Summary.Formula))
                       : r.lk != null ? BuildLurkingPlot(PoissonDiagnostics.Thin(r.lk))
                       : null;
 
@@ -705,7 +752,7 @@ namespace PointPattern_Pro.UI
             var inv = CultureInfo.InvariantCulture;
             string summary = $"{model.Summary.Formula}: logL = {model.Summary.LogLikelihood.ToString("G8", inv)}, AIC = {model.Summary.Aic.ToString("G8", inv)}, "
                              + string.Join(", ", model.Summary.Coefficients.Select(c => $"{c.Name} = {c.Estimate.ToString("G6", inv)} (EE {c.StdError.ToString("G3", inv)})"))
-                             + (r.env == null ? "" : $"; envolvente Linhom {nsim} sim., semilla {_modelRunSeed}")
+                             + (r.env == null ? "" : $"; envolvente {(envFn == ModelEnvelopeFunction.L ? "Linhom" : envFn.ToString())} {nsim} sim., semilla {_modelRunSeed}")
                              + (r.dclf == null ? "" : $", DCLF p = {r.dclf.PValue.ToString("G4", inv)}, MAD p = {r.mad.PValue.ToString("G4", inv)}")
                              + (outputs.Count == 0 ? "" : "; salidas " + string.Join(", ", outputs));
             ActionLog.Info(HistoryModelFit + ": listo", summary);
@@ -809,7 +856,7 @@ namespace PointPattern_Pro.UI
                 return list;
             }, token);
             Status = "Guardando PP_Simulacion…";
-            string path = await ModelOutputWriter.WriteSimulationsAsync(sims, model.IsMultitype ? model.Types : null, data.SpatialReference, PointLayer?.Layer, seed);
+            string path = await ModelOutputWriter.WriteSimulationsAsync(sims, model.IsMultitype ? model.Types : null, data.SpatialReference, PointLayer?.Layer, seed, data.Scale);
 
             var sb = new StringBuilder(Header(data));
             sb.AppendLine($"SIMULACIÓN DEL MODELO {model.Summary.Formula}");
@@ -854,8 +901,9 @@ namespace PointPattern_Pro.UI
                 parts.Add("residuos suavizados: " + (ModelResidualRaster ? "sí, σ " + (string.IsNullOrWhiteSpace(ModelResidualSigma) ? "automático" : ModelResidualSigma) : "no"));
                 parts.Add("test de cuadrantes: " + (ModelQuadratTest ? $"{ModelQuadratColumns} × {ModelQuadratRows}" : "no"));
                 parts.Add("variable al acecho: " + (ModelLurking ? ModelLurkingCovariate : "no"));
+                parts.Add("gráfico de efecto: " + (ModelEffect ? ModelEffectCovariate ?? "(ninguna)" : "no"));
                 parts.Add(ModelEnvelope
-                    ? $"envolvente L inhomogénea: {ModelEnvelopeType.Name}, {ModelEnvelopeSimulations} simulaciones, semilla {(_modelRunSeed?.ToString(CultureInfo.InvariantCulture) ?? ModelSeed)}, tests {(ModelGlobalTests ? "sí" : "no")}"
+                    ? $"envolvente del modelo con {ModelEnvelopeFunctionChoice.Name}: {ModelEnvelopeType.Name}, {ModelEnvelopeSimulations} simulaciones, semilla {(_modelRunSeed?.ToString(CultureInfo.InvariantCulture) ?? ModelSeed)}, tests {(ModelGlobalTests ? "sí" : "no")}"
                     : "sin envolvente");
             }
             else if (analysis == HistoryModelSimulate)

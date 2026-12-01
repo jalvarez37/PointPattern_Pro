@@ -14,6 +14,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
 
@@ -28,6 +29,7 @@ namespace PointPattern_Pro.UI
         Interaction = 3,
         Marks = 4,
         Models = 5,
+        Covariate = 6,
     }
 
     /// <summary>Una capa, o un método de geometría envolvente para la ventana, en una lista desplegable.</summary>
@@ -82,6 +84,7 @@ namespace PointPattern_Pro.UI
                 new Choice<KernelType>(KernelType.Linear, "Lineal (triangular)"),
                 new Choice<KernelType>(KernelType.Cosine, "Coseno"),
                 new Choice<KernelType>(KernelType.Exponential, "Exponencial"),
+                new Choice<KernelType>(KernelType.Disc, "Disco (uniforme en un círculo de radio 2σ, como spatstat)"),
             };
             BandwidthMethods = new[]
             {
@@ -301,26 +304,31 @@ namespace PointPattern_Pro.UI
         public IReadOnlyList<Choice<EdgeCorrection>> EdgeCorrections { get; }
         public IReadOnlyList<Choice<QuadratSizeRule>> QuadratRules { get; }
 
-        public IReadOnlyList<Choice<QuadratShape>> QuadratShapes { get; } = new[]
+        public IReadOnlyList<Choice<QuadratForm>> QuadratShapes { get; } = new[]
         {
-            new Choice<QuadratShape>(QuadratShape.Square, "Cuadrados"),
-            new Choice<QuadratShape>(QuadratShape.Hexagon, "Hexágonos"),
-            new Choice<QuadratShape>(QuadratShape.Triangle, "Triángulos"),
+            new Choice<QuadratForm>(QuadratForm.Square, "Cuadrados"),
+            new Choice<QuadratForm>(QuadratForm.Hexagon, "Hexágonos"),
+            new Choice<QuadratForm>(QuadratForm.Triangle, "Triángulos"),
+            new Choice<QuadratForm>(QuadratForm.RasterClasses, "Teselas por clases de un ráster"),
+            new Choice<QuadratForm>(QuadratForm.PolygonTiles, "Teselas de una capa de polígonos"),
         };
 
-        private Choice<QuadratShape> _quadratShape;
-        public Choice<QuadratShape> QuadratShapeChoice
+        private Choice<QuadratForm> _quadratShape;
+        public Choice<QuadratForm> QuadratShapeChoice
         {
             get => _quadratShape ??= QuadratShapes[0];
             set
             {
-                SetProperty(ref _quadratShape, value);
+                SetProperty(ref _quadratShape, value ?? QuadratShapes[0]);
                 NotifyPropertyChanged(nameof(IsSquareQuadrat));
+                NotifyPropertyChanged(nameof(IsGridQuadrat));
+                NotifyPropertyChanged(nameof(IsRasterTess));
+                NotifyPropertyChanged(nameof(IsPolygonTess));
             }
         }
 
         /// <summary>Las filas solo se eligen con cuadrados; con hexágonos y triángulos salen del tamaño de celda.</summary>
-        public bool IsSquareQuadrat => QuadratShapeChoice.Value == QuadratShape.Square;
+        public bool IsSquareQuadrat => QuadratShapeChoice.Value == QuadratForm.Square;
 
         private Choice<QuadratSizeRule> _quadratRule;
         public Choice<QuadratSizeRule> QuadratRule
@@ -448,7 +456,8 @@ namespace PointPattern_Pro.UI
             var method = WindowLayer?.Method ?? BoundingMethod.Envelope;
             bool selectedOnly = SelectedOnly;
             string population = usePopulation ? SelectedPopulationField : null;
-            var data = await QueuedTask.Run(() => PatternLoader.Load(pointLayer, windowLayer, method, selectedOnly, population));
+            var unit = ReportUnitChoice.Value;
+            var data = await QueuedTask.Run(() => PatternLoader.Load(pointLayer, windowLayer, method, selectedOnly, population, unit: unit));
 
             // La ventana calculada con Minimum Bounding Geometry se muestra en el mapa (PP_Ventana),
             // solo cuando cambia: otro método, otra capa de puntos u otra selección.
@@ -497,6 +506,7 @@ namespace PointPattern_Pro.UI
             var sb = new StringBuilder();
             sb.AppendLine($"Capa: {d.PointLayerName}   Ventana: {d.WindowDescription}");
             sb.AppendLine($"Sistema de coordenadas: {d.SpatialReference.Name}");
+            if (d.Scale != 1) sb.AppendLine(d.UnitsDescription);
             sb.AppendLine(new string('─', 60));
             return sb.ToString();
         }
@@ -516,6 +526,8 @@ namespace PointPattern_Pro.UI
         {
             if (IsRunning) return;
             IsRunning = true;
+            _cancel = new CancellationTokenSource();
+            var token = _cancel.Token;
             try
             {
                 string nnPath = null; ActionLog.Info(HistoryNearestNeighbour + ": inicio", DescribeParameters(HistoryNearestNeighbour));
@@ -542,10 +554,22 @@ namespace PointPattern_Pro.UI
                     nnPath = await NearestNeighbourLayerWriter.WriteAndAddAsync(data, nn, nnd, pointLayer);
                     text += Environment.NewLine + $"  Capa de líneas al vecino más cercano: {nnPath}" + Environment.NewLine;
                 }
+                var (extra, extraOutputs) = await RunNearestNeighbourExtrasAsync(data, token);
+                text += extra;
+                if (extraOutputs.Count > 0)
+                {
+                    text += Environment.NewLine + "  Tabla: " + string.Join(", ", extraOutputs) + Environment.NewLine;
+                    nnPath = string.Join("; ", new[] { nnPath }.Concat(extraOutputs).Where(p => p != null));
+                }
                 Results = Header(data) + text;
                 Status = draw ? "Listo. Las líneas se agregaron al mapa (reemplazan las anteriores)." : "Listo.";
                 ActionLog.Info(HistoryNearestNeighbour + ": listo", $"{data.PointLayerName}, {data.Pattern.Count} puntos" + (nnPath == null ? "" : $"; capa {nnPath}"));
                 await RecordRunAsync(HistoryNearestNeighbour, data, nnPath);
+            }
+            catch (OperationCanceledException)
+            {
+                ActionLog.Warning(HistoryNearestNeighbour, "cancelado por el usuario");
+                Status = "Cálculo cancelado.";
             }
             catch (Exception ex)
             {
@@ -555,13 +579,16 @@ namespace PointPattern_Pro.UI
             }
             finally
             {
+                _cancel?.Dispose();
+                _cancel = null;
                 IsRunning = false;
             }
         }
 
         private string SuggestGrid(LoadedPattern d)
         {
-            var g = QuadratGrid.Suggest(d.Pattern, QuadratRule.Value, QuadratShapeChoice.Value);
+            if (!IsGridQuadrat) throw new InvalidOperationException("La grilla óptima es para cuadrados, hexágonos o triángulos; con teselas, las clases las fija la covariable.");
+            var g = QuadratGrid.Suggest(d.Pattern, QuadratRule.Value, ToShape(QuadratShapeChoice.Value));
             // Las cajas de texto se actualizan en el hilo de la interfaz.
             System.Windows.Application.Current?.Dispatcher.Invoke(() =>
             {
@@ -577,8 +604,13 @@ namespace PointPattern_Pro.UI
             IsRunning = true;
             try
             {
+                if (!IsGridQuadrat)
+                {
+                    await RunTessellationAsync();
+                    return;
+                }
                 ActionLog.Info(HistoryQuadrats + ": inicio", DescribeParameters(HistoryQuadrats));
-                var shape = QuadratShapeChoice.Value;
+                var shape = ToShape(QuadratShapeChoice.Value);
                 int nx = ParseInt(QuadratColumns, "columnas");
                 int ny = shape == QuadratShape.Square ? ParseInt(QuadratRows, "filas") : 0;
                 var alternative = SelectedAlternative.Value;
@@ -666,7 +698,7 @@ namespace PointPattern_Pro.UI
 
                 Status = "Guardando el ráster…";
                 string name = "Densidad_kernel_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
-                string path = await DensityRasterWriter.WriteAndAddAsync(grid, data.SpatialReference, name);
+                string path = await DensityRasterWriter.WriteAndAddAsync(grid, data.SpatialReference, name, scale: data.Scale);
 
                 string popNote = data.Population == null ? "" :
                     (data.NullPopulation > 0 ? $"  {data.NullPopulation} entidades con «{data.PopulationField}» nulo cuentan 0." + Environment.NewLine : "")

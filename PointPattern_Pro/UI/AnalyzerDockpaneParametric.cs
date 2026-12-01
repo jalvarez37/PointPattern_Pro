@@ -1,5 +1,6 @@
 using ArcGIS.Desktop.Framework;
 using ArcGIS.Desktop.Framework.Threading.Tasks;
+using ArcGIS.Desktop.Mapping;
 using PointPattern_Pro.Data;
 using PointPatterns.Geometry;
 using PointPatterns.Interaction;
@@ -23,6 +24,7 @@ namespace PointPattern_Pro.UI
         public IReadOnlyList<Choice<ParametricModel>> ParametricModels { get; } = new[]
         {
             new Choice<ParametricModel>(ParametricModel.Poisson, "Aleatorio (CSR): Poisson homogéneo"),
+            new Choice<ParametricModel>(ParametricModel.RasterPoisson, "Poisson inhomogéneo: λ proporcional a un ráster"),
             new Choice<ParametricModel>(ParametricModel.Strauss, "Regular: Gibbs de Strauss"),
             new Choice<ParametricModel>(ParametricModel.HardCore, "Regular: Gibbs de núcleo duro"),
             new Choice<ParametricModel>(ParametricModel.StraussHardCore, "Regular: Strauss con núcleo duro"),
@@ -41,13 +43,13 @@ namespace PointPattern_Pro.UI
                 SetProperty(ref _parametricModel, value ?? ParametricModels[0]);
                 foreach (var n in new[] { nameof(SimNeedsIntensity), nameof(SimIntensityLabel), nameof(SimNeedsGamma), nameof(SimNeedsR),
                                           nameof(SimNeedsHardCore), nameof(SimNeedsSaturation), nameof(SimNeedsCluster), nameof(SimNeedsScale),
-                                          nameof(SimScaleLabel), nameof(SimNeedsSigma2), nameof(SimModelHelp) })
+                                          nameof(SimScaleLabel), nameof(SimNeedsSigma2), nameof(SimModelHelp), nameof(SimNeedsRaster), nameof(SimNeedsCount) })
                     NotifyPropertyChanged(n);
             }
         }
 
         private ParametricModel Pm => ParametricModelChoice.Value;
-        public bool SimNeedsIntensity => Pm is not (ParametricModel.Thomas or ParametricModel.Matern);
+        public bool SimNeedsIntensity => Pm is not (ParametricModel.Thomas or ParametricModel.Matern or ParametricModel.RasterPoisson);
         public string SimIntensityLabel => Pm switch
         {
             ParametricModel.Poisson => "λ: puntos por unidad²",
@@ -70,6 +72,7 @@ namespace PointPattern_Pro.UI
         public string SimModelHelp => Pm switch
         {
             ParametricModel.Poisson => "Puntos independientes y uniformes: n ~ Poisson(λ·área).",
+            ParametricModel.RasterPoisson => "Puntos independientes; cada uno cae en un píxel elegido con probabilidad proporcional a su valor (y en un lugar al azar dentro de él), como rpoint(n, f = Z). El ráster debe ser ≥ 0 (use la población, no su logaritmo).",
             ParametricModel.Strauss => "Cada par a distancia ≤ r multiplica la densidad por γ (0 ≤ γ ≤ 1): γ = 1 es CSR, γ = 0 prohíbe pares a ≤ r. Hay menos de β·área puntos.",
             ParametricModel.HardCore => "Ningún par de puntos a distancia ≤ h; fuera de eso, independientes.",
             ParametricModel.StraussHardCore => "Ningún par a ≤ h, y cada par entre h y r multiplica la densidad por γ.",
@@ -188,6 +191,8 @@ namespace PointPattern_Pro.UI
                 Mu = Opt(SimNeedsCluster, SimMu, "μ"),
                 Scale = Opt(SimNeedsScale, SimScale, SimScaleLabel.Split(':')[0]),
                 Sigma2 = Opt(SimNeedsSigma2, SimSigma2, "σ²"),
+                CountMode = SimCountMode.Value,
+                Count = SimNeedsCount ? ParseDouble(SimCount, "número de puntos n") : 0,
             };
         }
 
@@ -200,7 +205,15 @@ namespace PointPattern_Pro.UI
             if (SimUseWindowLayer && areaLayer == null)
                 throw new InvalidOperationException("Elija una capa de polígonos como ventana de estudio en la pestaña Datos, o use la extensión visible del mapa.");
             Status = "Leyendo el área…";
-            var (window, sr, unit, description) = await QueuedTask.Run(() => PatternLoader.LoadArea(areaLayer));
+            var reportUnit = ReportUnitChoice.Value;
+            var (window, sr, unit, description, scale) = await QueuedTask.Run(() => PatternLoader.LoadArea(areaLayer, reportUnit));
+            if (spec.Model == ParametricModel.RasterPoisson)
+            {
+                var rl = FindLayer<RasterLayer>(SimRaster, "el ráster de la intensidad");
+                Status = $"Leyendo el ráster «{SimRaster.Name}»…";
+                var z = await CovariateLoader.ReadRasterAsync(rl, "Z", sr, window, scale);
+                spec = spec with { Raster = new RasterCovariate(SimRaster.Name, z.Extent, z.Columns, z.Rows, z.Values, z.Description) };
+            }
             var model = ParametricSimulation.Create(window, spec);
             var simulate = ParametricSimulation.Simulator(model, spec);
             _modelRunSeed = NewSeed(ModelSeed);
@@ -213,7 +226,7 @@ namespace PointPattern_Pro.UI
                 return list;
             }, token);
             Status = "Guardando PP_Simulacion…";
-            string path = await ModelOutputWriter.WriteSimulationsAsync(sims, null, sr, PointLayer?.Layer, seed);
+            string path = await ModelOutputWriter.WriteSimulationsAsync(sims, null, sr, PointLayer?.Layer, seed, scale);
 
             var counts = sims.Select(s => s.Item1.Count).ToArray();
             double expected = ParametricSimulation.ExpectedCount(window, spec);

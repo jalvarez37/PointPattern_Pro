@@ -28,7 +28,9 @@ namespace PointPattern_Pro.Data
         /// Lee el ráster en la extensión de la ventana (más un píxel de margen). Si su sistema de coordenadas no es el
         /// de los puntos, primero lo proyecta con Project Raster (bilineal) a la geodatabase del proyecto.
         /// </summary>
-        public static async Task<RasterCovariate> ReadRasterAsync(RasterLayer layer, string name, SpatialReference sr, Window window)
+        /// <param name="scale">Unidades del mapa por unidad del informe: <paramref name="window"/> viene en unidades del informe y
+        /// el ráster se devuelve en esas mismas unidades.</param>
+        public static async Task<RasterCovariate> ReadRasterAsync(RasterLayer layer, string name, SpatialReference sr, Window window, double scale = 1)
         {
             var (raster, rasterSr) = await QueuedTask.Run(() =>
             {
@@ -53,9 +55,9 @@ namespace PointPattern_Pro.Data
                 });
             }
 
-            var cov = await QueuedTask.Run(() => Read(raster, name, window, layer.Name + (projected != null ? " (proyectado)" : "")));
+            var cov = await QueuedTask.Run(() => Read(raster, name, window.Scaled(scale), layer.Name + (projected != null ? " (proyectado)" : "")));
             if (projected != null) await DeleteIfExistsAsync(projected);
-            return cov;
+            return cov.Scaled(1 / scale);
         }
 
         private static RasterCovariate Read(Raster raster, string name, Window window, string label)
@@ -110,8 +112,10 @@ namespace PointPattern_Pro.Data
         /// Distancia a las entidades de una capa (puntos, líneas o polígonos), en las unidades del mapa. Dentro de un
         /// polígono la distancia es 0.
         /// </summary>
-        public static DistanceCovariate ReadDistance(FeatureLayer layer, string name, SpatialReference sr)
+        /// <param name="scale">Unidades del mapa por unidad del informe (las distancias salen en unidades del informe).</param>
+        public static DistanceCovariate ReadDistance(FeatureLayer layer, string name, SpatialReference sr, double scale = 1)
         {
+            double k = 1 / scale;
             var segments = new List<(Point2D, Point2D)>();
             var points = new List<Point2D>();
             var rings = new List<List<Point2D>>();
@@ -127,10 +131,10 @@ namespace PointPattern_Pro.Data
                     switch (shape)
                     {
                         case MapPoint p:
-                            points.Add(new Point2D(p.X, p.Y));
+                            points.Add(new Point2D(p.X * k, p.Y * k));
                             break;
                         case Multipoint mp:
-                            points.AddRange(mp.Points.Select(p => new Point2D(p.X, p.Y)));
+                            points.AddRange(mp.Points.Select(p => new Point2D(p.X * k, p.Y * k)));
                             break;
                         case Multipart part:
                         {
@@ -145,8 +149,8 @@ namespace PointPattern_Pro.Data
                                 var ring = new List<Point2D>();
                                 foreach (var seg in seq)
                                 {
-                                    var a = new Point2D(seg.StartPoint.X, seg.StartPoint.Y);
-                                    var c = new Point2D(seg.EndPoint.X, seg.EndPoint.Y);
+                                    var a = new Point2D(seg.StartPoint.X * k, seg.StartPoint.Y * k);
+                                    var c = new Point2D(seg.EndPoint.X * k, seg.EndPoint.Y * k);
                                     segments.Add((a, c));
                                     ring.Add(a);
                                 }

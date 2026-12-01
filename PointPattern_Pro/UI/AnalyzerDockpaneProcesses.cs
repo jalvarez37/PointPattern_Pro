@@ -1,6 +1,7 @@
 using PointPattern_Pro.Data;
 using PointPatterns;
 using PointPatterns.Exploration;
+using PointPatterns.Statistics;
 using PointPatterns.Interaction;
 using PointPatterns.Marked;
 using PointPatterns.Models;
@@ -73,7 +74,7 @@ namespace PointPattern_Pro.UI
         public bool NeedsRadius => ModelStructureChoice.Value is ModelStructure.Strauss or ModelStructure.StraussHardCore or ModelStructure.Geyer;
         public bool NeedsHardCore => ModelStructureChoice.Value is ModelStructure.HardCore or ModelStructure.StraussHardCore;
         public bool NeedsSaturation => ModelStructureChoice.Value == ModelStructure.Geyer;
-        public string ModelEnvelopeText => IsPoissonStructure ? "Envolvente de L inhomogénea del modelo" : "Envolvente de L del modelo ajustado (bondad de ajuste)";
+        public string ModelEnvelopeText => IsPoissonStructure ? "Envolvente del modelo (L inhomogénea, G o F)" : "Envolvente del modelo ajustado (L, G o F; bondad de ajuste)";
 
         private string _modelRadius = "";
         /// <summary>Radio r: un valor, o vacío para elegirlo por perfil de pseudoverosimilitud.</summary>
@@ -154,6 +155,7 @@ namespace PointPattern_Pro.UI
             var envOptions = envelope ? new EnvelopeOptions { Simulations = nsim, Type = ModelEnvelopeType.Value, Seed = _modelRunSeed.Value } : null;
             bool tests = envelope && ModelGlobalTests;
             bool saveTable = ModelSaveTable;
+            var envFn = ModelEnvelopeFunctionChoice.Value;
             bool intensity = ModelIntensityRaster && IsCoxStructure && inhom;
             double? cell = string.IsNullOrWhiteSpace(ModelCellSize) ? null : ParseDouble(ModelCellSize, "tamaño de celda");
 
@@ -231,7 +233,17 @@ namespace PointPattern_Pro.UI
                 SummaryFunction obs = null;
                 EnvelopeResult env = null;
                 GlobalTestResult dclf = null, mad = null;
-                if (envOptions != null)
+                if (envOptions != null && envFn != ModelEnvelopeFunction.L)
+                {
+                    (obs, env) = ProcessEnvelopes.Function(model, x, envFn == ModelEnvelopeFunction.G ? FunctionKind.G : FunctionKind.F,
+                                                           new SummaryFunctionOptions(), envOptions, token, progress);
+                    if (tests)
+                    {
+                        dclf = Envelopes.Dclf(env);
+                        mad = Envelopes.Mad(env);
+                    }
+                }
+                else if (envOptions != null)
                 {
                     var fo = new SummaryFunctionOptions { Corrections = new[] { EdgeCorrectionKind.Isotropic } };
                     obs = ProcessEnvelopes.LFunction(x, spec, modelCovariates, fo, token);
@@ -249,7 +261,7 @@ namespace PointPattern_Pro.UI
             if (r.grid != null)
             {
                 Status = "Guardando PP_Intensidad_Cox…";
-                outputs.Add(await DensityRasterWriter.WriteAndAddAsync(r.grid, data.SpatialReference, "PP_Intensidad_Cox", replace: true));
+                outputs.Add(await DensityRasterWriter.WriteAndAddAsync(r.grid, data.SpatialReference, "PP_Intensidad_Cox", replace: true, scale: data.Scale));
             }
             if (saveTable)
             {
@@ -259,8 +271,11 @@ namespace PointPattern_Pro.UI
             }
             if (r.env != null)
             {
-                Status = "Guardando la tabla de L…";
-                outputs.Add(await FunctionTableWriter.WriteAndAddAsync(r.obs, EdgeCorrectionKind.Isotropic, r.env, "PP_Funcion_L_Modelo", "L del modelo"));
+                Status = "Guardando la tabla de la función del modelo…";
+                string sym = InteractionReport.Symbol(r.obs.Kind);
+                outputs.Add(envFn == ModelEnvelopeFunction.L
+                    ? await FunctionTableWriter.WriteAndAddAsync(r.obs, EdgeCorrectionKind.Isotropic, r.env, "PP_Funcion_L_Modelo", "L del modelo")
+                    : await FunctionTableWriter.WriteAndAddAsync(r.obs, r.obs.Preferred, r.env, $"PP_Funcion_{sym}_Modelo", $"{sym} del modelo"));
             }
 
             var warnings = new List<string>();
@@ -276,7 +291,9 @@ namespace PointPattern_Pro.UI
             report.Append(r.gibbs != null ? ModelReport.DescribeGibbs(r.gibbs, data.Unit, r.profile, warnings)
                                           : ModelReport.DescribeCluster(r.cox, data.Unit, warnings));
             if (r.env != null)
-                report.AppendLine().Append(ModelReport.ProcessEnvelope(r.env, r.dclf, r.mad, data.Unit, ProcessEnvelopes.EffectiveTrend(spec) != null));
+                report.AppendLine().Append(envFn == ModelEnvelopeFunction.L
+                    ? ModelReport.ProcessEnvelope(r.env, r.dclf, r.mad, data.Unit, ProcessEnvelopes.EffectiveTrend(spec) != null)
+                    : WorkshopReport.FunctionEnvelope(r.obs.Kind, r.env, r.dclf, r.mad, data.Unit, "el modelo ajustado: " + r.model.Name));
             if (outputs.Count > 0)
             {
                 report.AppendLine().AppendLine("SALIDAS (se reemplazan en cada ajuste)");
@@ -284,7 +301,8 @@ namespace PointPattern_Pro.UI
             }
             Results = report.ToString();
 
-            ModelPlot = r.env != null ? BuildProcessEnvelopePlot(r.obs, r.env, data.Unit, r.model.Name)
+            ModelPlot = r.env != null ? (envFn == ModelEnvelopeFunction.L ? BuildProcessEnvelopePlot(r.obs, r.env, data.Unit, r.model.Name)
+                                                                        : BuildFunctionEnvelopePlot(r.obs, r.env, data.Unit, r.model.Name))
                       : r.profile != null ? BuildProfilePlot(r.profile, data.Unit)
                       : r.cox != null ? BuildContrastPlot(r.cox.Summary, data.Unit)
                       : null;
@@ -309,7 +327,7 @@ namespace PointPattern_Pro.UI
                   string.Join(", ", r.gibbs.Summary.Coefficients.Select(c => $"{c.Name} = {c.Estimate.ToString("G6", inv)} (EE {c.StdError.ToString("G3", inv)})"))
                 : $"{label}: " + string.Join(", ", r.cox.Summary.ParameterNames.Zip(r.cox.Summary.Parameters, (n, v) => $"{n} = {v.ToString("G6", inv)}")) +
                   $", contraste {r.cox.Summary.Contrast.ToString("G6", inv)}";
-            summary += (r.env == null ? "" : $"; envolvente L {nsim} sim., semilla {_modelRunSeed}")
+            summary += (r.env == null ? "" : $"; envolvente {envFn} {nsim} sim., semilla {_modelRunSeed}")
                      + (r.dclf == null ? "" : $", DCLF p = {r.dclf.PValue.ToString("G4", inv)}, MAD p = {r.mad.PValue.ToString("G4", inv)}")
                      + (outputs.Count == 0 ? "" : "; salidas " + string.Join(", ", outputs));
             ActionLog.Info(HistoryProcessFit + ": listo", summary);
@@ -414,7 +432,7 @@ namespace PointPattern_Pro.UI
                 return list;
             }, token);
             Status = "Guardando PP_Simulacion…";
-            string path = await ModelOutputWriter.WriteSimulationsAsync(sims, model.IsMultitype ? model.Types : null, data.SpatialReference, PointLayer?.Layer, seed);
+            string path = await ModelOutputWriter.WriteSimulationsAsync(sims, model.IsMultitype ? model.Types : null, data.SpatialReference, PointLayer?.Layer, seed, data.Scale);
 
             var sb = new StringBuilder(Header(data));
             sb.AppendLine($"SIMULACIÓN DEL MODELO: {model.Name.ToUpper(CultureInfo.CurrentCulture)} ({model.Formula})");

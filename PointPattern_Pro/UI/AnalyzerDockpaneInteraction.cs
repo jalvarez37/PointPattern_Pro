@@ -251,10 +251,20 @@ namespace PointPattern_Pro.UI
                 var alternative = ToTestAlternative(InteractionAlternative.Value, kind);
                 bool lMinusR = ShowLMinusR;
                 bool save = SaveFunctionTable;
+                bool rasterNull = useEnvelope && EnvelopeNullChoice.Value == EnvelopeNull.Raster;
+                var envRaster = EnvelopeRaster;
+                bool fixedCount = EnvelopeFixedCount;
 
                 ActionLog.Info(HistoryInteraction + ": inicio", DescribeParameters(HistoryInteraction));
                 var data = await LoadAsync();
                 var x = data.Pattern;
+                PointPatterns.Models.RasterIntensity nullModel = null;
+                if (rasterNull)
+                {
+                    var z = await LoadRasterAsync(envRaster, "Z", data, CovTransform.None);
+                    nullModel = new PointPatterns.Models.RasterIntensity(z, x.Window,
+                        fixedCount ? PointPatterns.Models.RasterCountMode.Fixed : PointPatterns.Models.RasterCountMode.PoissonMean, x.Count);
+                }
 
                 // La traslación en ventanas poligonales intersecta polígonos por cada par: solo si se pide.
                 var corrections = SummaryFunctions.AvailableCorrections(kind)
@@ -263,7 +273,8 @@ namespace PointPattern_Pro.UI
                 var fo = new SummaryFunctionOptions { RMax = rmax, Stoyan = stoyan, Corrections = corrections };
 
                 Status = $"Calculando {InteractionReport.Symbol(kind)}(r)…";
-                var progress = new Progress<int>(d => { if (IsRunning) Status = $"Simulando patrones bajo CSR… {d} de {nsim}"; });
+                int totalSims = rasterNull && envOptions?.Type == EnvelopeType.Global ? 2 * nsim : nsim;
+                var progress = new Progress<int>(d => { if (IsRunning) Status = $"Simulando patrones bajo la hipótesis nula… {d} de {totalSims}"; });
                 var (f, env, dclf, mad) = await Task.Run(() =>
                 {
                     var f = SummaryFunctions.Compute(kind, x, fo);
@@ -272,7 +283,10 @@ namespace PointPattern_Pro.UI
                     GlobalTestResult dclf = null, mad = null;
                     if (envOptions != null)
                     {
-                        env = Envelopes.Csr(x, f, correction, fo, envOptions, token, progress);
+                        env = nullModel == null
+                            ? Envelopes.Csr(x, f, correction, fo, envOptions, token, progress)
+                            : Envelopes.Simulated(f, correction, fo, envOptions,
+                                                  rng => new PointPatterns.PointPattern(nullModel.Simulate(rng).Points, x.Window), token, progress);
                         if (tests)
                         {
                             dclf = Envelopes.Dclf(env, alternative);
@@ -283,6 +297,12 @@ namespace PointPattern_Pro.UI
                 }, token);
 
                 string report = InteractionReport.Describe(f, correction, data.Unit, env, dclf, mad, lMinusR && kind == FunctionKind.L);
+                if (nullModel != null)
+                    report = $"HIPÓTESIS NULA DE LA ENVOLVENTE: Poisson inhomogéneo con λ proporcional al ráster «{envRaster.Name}» " +
+                             (fixedCount ? $"(n = {x.Count} fijo, como rpoint(n, f = Z))" : $"(n de Poisson con media {x.Count})") + "." + Environment.NewLine +
+                             "  La referencia de la envolvente y de los tests es la media de las simulaciones (no la curva CSR). Si la función" + Environment.NewLine +
+                             "  observada queda dentro, la agregación que se ve bajo CSR se explica por la variación de la intensidad con el ráster." + Environment.NewLine +
+                             Environment.NewLine + report;
                 Plot = BuildPlot(f, correction, env, data.Unit, lMinusR);
 
                 string path = null;
@@ -302,8 +322,9 @@ namespace PointPattern_Pro.UI
                                  + (path == null ? "" : $"; tabla {path}");
                 var exc = env == null ? Array.Empty<EnvelopeExcursion>() : InteractionReport.Excursions(env, kind);
                 var hints = InteractionReport.ModelingHints(f, correction, exc, dclf, mad);
-                RememberInteraction(PointLayer?.Layer?.URI, kind,
-                    InteractionReport.Conclusion(f, f[correction], env, exc, dclf, mad, data.Unit, 0.05), hints, data.Unit);
+                if (nullModel == null)
+                    RememberInteraction(PointLayer?.Layer?.URI, kind,
+                        InteractionReport.Conclusion(f, f[correction], env, exc, dclf, mad, data.Unit, 0.05), hints, data.Unit);
                 if (hints.Count > 0)
                     summary += "; sugerencias (orientativas): " + string.Join(", ", hints.Select(h =>
                         h.Kind + (h.Distance is double d ? " ≈ " + d.ToString("G4", inv) : "")));
@@ -375,6 +396,7 @@ namespace PointPattern_Pro.UI
             if (IsPcf) parts.Add("coeficiente de Stoyan: " + Stoyan);
             if (UseEnvelope)
             {
+                parts.Add("hipótesis nula: " + EnvelopeNullChoice.Name + (EnvelopeNeedsRaster ? $" ({EnvelopeRaster?.Name})" : ""));
                 parts.Add($"envolvente: {EnvelopeTypeChoice.Name}, {EnvelopeSimulations} simulaciones"
                           + (EnvelopeFixedCount ? ", n fijo" : ", Poisson")
                           + $", semilla {(_runSeed?.ToString(CultureInfo.InvariantCulture) ?? EnvelopeSeed)}");

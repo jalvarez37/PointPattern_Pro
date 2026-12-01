@@ -53,7 +53,7 @@ namespace PointPattern_Pro.Data
                         var parts = new List<Geometry>();
                         foreach (var ring in q.Parts)
                         {
-                            var cell = ArcPolygons.FromRing(ring, sr);
+                            var cell = ArcPolygons.FromRing(ring.Select(p => new PointPatterns.Geometry.Point2D(p.X * data.Scale, p.Y * data.Scale)).ToList(), sr);
                             var clipped = GeometryEngine.Instance.Intersection(data.WindowPolygon, cell, GeometryDimensionType.EsriGeometry2Dimension);
                             if (clipped != null && !clipped.IsEmpty) parts.Add(clipped);
                         }
