@@ -342,7 +342,7 @@
             <TabItem Header="Modelos">
                 <StackPanel Margin="6">
                     <TextBlock TextWrapping="Wrap"
-                               Text="Modelos de Poisson: intensidad constante, función de covariables (rásteres o distancias) o distinta por tipo. Se ajustan por máxima verosimilitud y se comparan por AIC."/>
+                               Text="Modelos de Poisson (intensidad constante, función de covariables o distinta por tipo), de Gibbs (inhibición: Strauss, núcleo duro, Geyer) y de Cox (cúmulos: Thomas, Matérn, LGCP), con diagnóstico, comparación y simulación."/>
                     <TextBlock Style="{StaticResource Label}" Text="Análisis"/>
                     <ComboBox ItemsSource="{Binding ModelAnalyses}" SelectedItem="{Binding ModelAnalysisChoice}" DisplayMemberPath="Name"/>
 
@@ -358,6 +358,52 @@
                         <CheckBox Margin="18,4,0,0" Content="Cada tipo con su propia respuesta a las covariables" IsChecked="{Binding ModelTypeInteraction}"
                                   IsEnabled="{Binding ModelMultitype}"
                                   ToolTip="Interacción tipo × covariable (marks * Z en spatstat): una pendiente por tipo. Necesita bastantes puntos de cada tipo."/>
+
+                        <TextBlock Style="{StaticResource Label}" Text="Interacción entre puntos"/>
+                        <ComboBox ItemsSource="{Binding ModelStructures}" SelectedItem="{Binding ModelStructureChoice}" DisplayMemberPath="Name"
+                                  ToolTip="Poisson: puntos independientes. Gibbs: los puntos se repelen (o atraen, Geyer) hasta una distancia. Cox: cúmulos o intensidad aleatoria."/>
+                        <TextBlock Margin="0,2,0,0" Text="{Binding ModelStructureHint}" TextWrapping="Wrap" FontSize="11"
+                                   Visibility="{Binding IsPoissonStructure, Converter={StaticResource InverseBoolToVis}}"/>
+                        <Grid Margin="0,4,0,0" Visibility="{Binding IsGibbsStructure, Converter={StaticResource BoolToVis}}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" IsEnabled="{Binding NeedsRadius}">
+                                <TextBlock Text="r (vacío = perfil)"/>
+                                <TextBox Text="{Binding ModelRadius, UpdateSourceTrigger=PropertyChanged}"
+                                         ToolTip="Radio de interacción. Vacío: se elige el r de mayor pseudoverosimilitud entre 12 valores (alrededor de la pista de la pestaña Interacción)."/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" IsEnabled="{Binding NeedsHardCore}">
+                                <TextBlock Text="h (vacío = auto)"/>
+                                <TextBox Text="{Binding ModelHardCore, UpdateSourceTrigger=PropertyChanged}"
+                                         ToolTip="Distancia mínima entre puntos. Automática: la menor distancia observada · n/(n + 1)."/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="4" IsEnabled="{Binding NeedsSaturation}">
+                                <TextBlock Text="Saturación"/>
+                                <TextBox Text="{Binding ModelSaturation, UpdateSourceTrigger=PropertyChanged}"
+                                         ToolTip="Geyer: máximo de vecinos que cuenta cada punto."/>
+                            </StackPanel>
+                        </Grid>
+                        <Grid Margin="0,4,0,0" Visibility="{Binding IsCoxStructure, Converter={StaticResource BoolToVis}}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="2*"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Función del contraste mínimo"/>
+                                <ComboBox ItemsSource="{Binding CoxStatistics}" SelectedItem="{Binding CoxStatistic}" DisplayMemberPath="Name"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="r máx. (vacío = auto)"/>
+                                <TextBox Text="{Binding CoxRMax, UpdateSourceTrigger=PropertyChanged}"
+                                         ToolTip="Mayor distancia del ajuste. Automática: la regla de Ripley (1/4 del lado menor, como Kest)."/>
+                            </StackPanel>
+                        </Grid>
 
                         <StackPanel Visibility="{Binding IsInhomogeneousModel, Converter={StaticResource BoolToVis}}">
                             <DockPanel Margin="0,8,0,2">
@@ -397,11 +443,11 @@
                                  ToolTip="nd: se usan nd × nd ficticios. Automática como spatstat: el mayor entre 32 y 10·⌈2√n/10⌉. Más fina = integral más exacta y ajuste más lento."/>
 
                         <TextBlock Style="{StaticResource Label}" FontWeight="SemiBold" Text="Diagnóstico y salidas"/>
-                        <CheckBox Content="Comparar con el modelo sin cada término" IsChecked="{Binding ModelDropOne}"
+                        <CheckBox Content="Comparar con el modelo sin cada término" IsChecked="{Binding ModelDropOne}" IsEnabled="{Binding IsPoissonStructure}"
                                   ToolTip="Razón de verosimilitudes y ΔAIC al quitar cada covariable, la tendencia o el tipo."/>
                         <CheckBox Margin="0,4,0,0" Content="Ráster de intensidad ajustada (PP_Intensidad_Poisson)" IsChecked="{Binding ModelIntensityRaster}"/>
                         <CheckBox Margin="18,2,0,0" Content="También un ráster por tipo (multitipo)" IsChecked="{Binding ModelPerTypeRasters}" IsEnabled="{Binding ModelMultitype}"/>
-                        <CheckBox Margin="0,4,0,0" Content="Ráster de residuos suavizados (PP_Residuos_Poisson)" IsChecked="{Binding ModelResidualRaster}"
+                        <CheckBox Margin="0,4,0,0" Content="Ráster de residuos suavizados (PP_Residuos_Poisson)" IsChecked="{Binding ModelResidualRaster}" IsEnabled="{Binding IsPoissonStructure}"
                                   ToolTip="Dónde hay más (positivo) o menos (negativo) puntos que los que predice el modelo."/>
                         <Grid Margin="0,4,0,0">
                             <Grid.ColumnDefinitions>
@@ -420,7 +466,7 @@
                                          ToolTip="Ancho del kernel gaussiano. Automático: 1/8 del lado menor de la ventana."/>
                             </StackPanel>
                         </Grid>
-                        <CheckBox Margin="0,6,0,0" Content="Test de cuadrantes del modelo (columnas × filas)" IsChecked="{Binding ModelQuadratTest}"/>
+                        <CheckBox Margin="0,6,0,0" Content="Test de cuadrantes del modelo (columnas × filas)" IsChecked="{Binding ModelQuadratTest}" IsEnabled="{Binding IsPoissonStructure}"/>
                         <Grid Margin="18,2,0,0" IsEnabled="{Binding ModelQuadratTest}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
@@ -430,11 +476,11 @@
                             <TextBox Grid.Column="0" Text="{Binding ModelQuadratColumns, UpdateSourceTrigger=PropertyChanged}"/>
                             <TextBox Grid.Column="2" Text="{Binding ModelQuadratRows, UpdateSourceTrigger=PropertyChanged}"/>
                         </Grid>
-                        <CheckBox Margin="0,6,0,0" Content="Gráfico de variable al acecho" IsChecked="{Binding ModelLurking}"
+                        <CheckBox Margin="0,6,0,0" Content="Gráfico de variable al acecho" IsChecked="{Binding ModelLurking}" IsEnabled="{Binding IsPoissonStructure}"
                                   ToolTip="Residuo acumulado frente a una covariable: muestra si falta esa covariable o si su forma (lineal, cuadrática) no es la adecuada."/>
                         <ComboBox Margin="18,2,0,0" ItemsSource="{Binding LurkingCovariates}" SelectedItem="{Binding ModelLurkingCovariate}"
                                   IsEnabled="{Binding ModelLurking}"/>
-                        <CheckBox Margin="0,6,0,0" Content="Envolvente de L inhomogénea del modelo" IsChecked="{Binding ModelEnvelope}"
+                        <CheckBox Margin="0,6,0,0" Content="{Binding ModelEnvelopeText}" IsChecked="{Binding ModelEnvelope}"
                                   ToolTip="Simula el modelo, lo vuelve a ajustar en cada simulación y compara L inhomogénea: dice si queda agregación o inhibición que el modelo no explica."/>
                         <StackPanel Margin="18,2,0,0" IsEnabled="{Binding ModelEnvelope}">
                             <ComboBox ItemsSource="{Binding EnvelopeTypes}" SelectedItem="{Binding ModelEnvelopeType}" DisplayMemberPath="Name"
@@ -462,13 +508,61 @@
                     <!-- Comparación -->
                     <StackPanel Visibility="{Binding IsModelCompare, Converter={StaticResource BoolToVis}}">
                         <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" FontSize="11"
-                                   Text="Ordena por AIC los modelos ajustados a la misma capa, ventana y selección, con pesos de Akaike y razón de verosimilitudes entre los anidados. La lista se guarda con el proyecto."/>
+                                   Text="Ordena por AIC los modelos de Poisson y de Gibbs ajustados a la misma capa, ventana y selección, con pesos de Akaike y razón de verosimilitudes entre los de Poisson anidados; los de Cox se listan por su contraste. La lista se guarda con el proyecto."/>
                         <Button Style="{StaticResource RunButton}" Margin="0,6,0,0" Content="Vaciar la lista de modelos" Command="{Binding ClearModelsCommand}"/>
                     </StackPanel>
 
+                    <!-- Simulación con parámetros -->
+                    <StackPanel Visibility="{Binding IsModelSimulateParametric, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Style="{StaticResource Label}" Text="Modelo"/>
+                        <ComboBox ItemsSource="{Binding ParametricModels}" SelectedItem="{Binding ParametricModelChoice}" DisplayMemberPath="Name"/>
+                        <TextBlock Margin="0,2,0,0" Text="{Binding SimModelHelp}" TextWrapping="Wrap" FontSize="11"/>
+                        <Button Style="{StaticResource RunButton}" Margin="0,4,0,0" Content="Usar los parámetros del último modelo ajustado"
+                                Command="{Binding UseFittedParametersCommand}"/>
+                        <TextBlock Margin="0,6,0,0" Text="Parámetros (en las unidades del mapa)" FontWeight="SemiBold"/>
+                        <StackPanel Visibility="{Binding SimNeedsIntensity, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="{Binding SimIntensityLabel}"/>
+                            <TextBox Text="{Binding SimIntensity, UpdateSourceTrigger=PropertyChanged}" ToolTip="Por ejemplo 0.0001 = 1 punto cada 10 000 m²."/>
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding SimNeedsCluster, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="κ: centros de cúmulo por unidad²"/>
+                            <TextBox Text="{Binding SimKappa, UpdateSourceTrigger=PropertyChanged}"/>
+                            <TextBlock Text="μ: puntos por cúmulo (media)"/>
+                            <TextBox Text="{Binding SimMu, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding SimNeedsGamma, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="γ: interacción (1 = ninguna)"/>
+                            <TextBox Text="{Binding SimGamma, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding SimNeedsR, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="r: radio de interacción"/>
+                            <TextBox Text="{Binding SimR, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding SimNeedsHardCore, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="h: distancia mínima (núcleo duro)"/>
+                            <TextBox Text="{Binding SimHardCore, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding SimNeedsSaturation, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="Saturación (vecinos que cuenta cada punto)"/>
+                            <TextBox Text="{Binding SimSaturation, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding SimNeedsScale, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="{Binding SimScaleLabel}"/>
+                            <TextBox Text="{Binding SimScale, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding SimNeedsSigma2, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="σ²: varianza de log Λ"/>
+                            <TextBox Text="{Binding SimSigma2, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Label}" Text="Área"/>
+                        <RadioButton Content="Extensión visible del mapa" IsChecked="{Binding SimUseMapExtent}"/>
+                        <RadioButton Content="Capa de polígonos de la ventana (pestaña Datos)" IsChecked="{Binding SimUseWindowLayer}"/>
+                    </StackPanel>
+
                     <!-- Simulación -->
-                    <StackPanel Visibility="{Binding IsModelSimulate, Converter={StaticResource BoolToVis}}">
-                        <TextBlock Margin="0,6,0,0" Text="{Binding LastModelText}" TextWrapping="Wrap" FontSize="11"/>
+                    <StackPanel Visibility="{Binding IsAnyModelSimulation, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Margin="0,6,0,0" Text="{Binding LastModelText}" TextWrapping="Wrap" FontSize="11"
+                                   Visibility="{Binding IsModelSimulate, Converter={StaticResource BoolToVis}}"/>
                         <Grid Margin="0,6,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>

@@ -276,6 +276,7 @@ namespace PointPattern_Pro.UI
                 case HistoryModelFit:
                 case HistoryModelCompare:
                 case HistoryModelSimulate:
+                case HistoryParametric:
                     parts.Add(DescribeModels(analysis));
                     break;
                 case HistoryKernel:

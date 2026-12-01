@@ -27,6 +27,7 @@ namespace PointPattern_Pro.UI
         Fit,
         Compare,
         Simulate,
+        SimulateParametric,
     }
 
     internal enum ModelKind
@@ -90,7 +91,12 @@ namespace PointPattern_Pro.UI
     }
 
     /// <summary>Lo que la pestaña Interacción concluyó sobre una capa, para conectarlo con el modelamiento.</summary>
-    internal sealed record InteractionNote(string PointLayerUri, string Function, string Conclusion, string[] Hints);
+    internal sealed record InteractionNote(string PointLayerUri, string Function, string Conclusion, string[] Hints)
+    {
+        /// <summary>Tipo de cada pista (EscalaCumulos, RadioInhibicion, NucleoDuro…) y su distancia, para proponer r.</summary>
+        public string[] HintKinds { get; init; }
+        public double?[] HintDistances { get; init; }
+    }
 
     /// <summary>Pestaña «Modelos» (fase 4): modelos de Poisson homogéneo, inhomogéneo y multitipo.</summary>
     internal partial class AnalyzerDockpaneViewModel
@@ -103,9 +109,10 @@ namespace PointPattern_Pro.UI
 
         public IReadOnlyList<Choice<ModelAnalysis>> ModelAnalyses { get; } = new[]
         {
-            new Choice<ModelAnalysis>(ModelAnalysis.Fit, "Ajustar un modelo de Poisson"),
+            new Choice<ModelAnalysis>(ModelAnalysis.Fit, "Ajustar un modelo"),
             new Choice<ModelAnalysis>(ModelAnalysis.Compare, "Comparar los modelos ajustados (AIC)"),
             new Choice<ModelAnalysis>(ModelAnalysis.Simulate, "Simular el último modelo ajustado"),
+            new Choice<ModelAnalysis>(ModelAnalysis.SimulateParametric, "Simular un modelo con parámetros dados"),
         };
 
         public IReadOnlyList<Choice<ModelKind>> ModelKinds { get; } = new[]
@@ -133,6 +140,8 @@ namespace PointPattern_Pro.UI
                 NotifyPropertyChanged(nameof(IsModelFit));
                 NotifyPropertyChanged(nameof(IsModelCompare));
                 NotifyPropertyChanged(nameof(IsModelSimulate));
+                NotifyPropertyChanged(nameof(IsModelSimulateParametric));
+                NotifyPropertyChanged(nameof(IsAnyModelSimulation));
                 NotifyPropertyChanged(nameof(ModelCommandText));
             }
         }
@@ -140,10 +149,13 @@ namespace PointPattern_Pro.UI
         public bool IsModelFit => ModelAnalysisChoice.Value == ModelAnalysis.Fit;
         public bool IsModelCompare => ModelAnalysisChoice.Value == ModelAnalysis.Compare;
         public bool IsModelSimulate => ModelAnalysisChoice.Value == ModelAnalysis.Simulate;
+        public bool IsModelSimulateParametric => ModelAnalysisChoice.Value == ModelAnalysis.SimulateParametric;
+        public bool IsAnyModelSimulation => IsModelSimulate || IsModelSimulateParametric;
         public string ModelCommandText => ModelAnalysisChoice.Value switch
         {
             ModelAnalysis.Compare => "Comparar",
             ModelAnalysis.Simulate => "Simular",
+            ModelAnalysis.SimulateParametric => "Simular",
             _ => "Ajustar",
         };
 
@@ -273,7 +285,7 @@ namespace PointPattern_Pro.UI
         public ICommand ModelCommand => _modelCommand ??= new RelayCommand(async () => await RunModelsAsync(), CanRunModel);
         private ICommand _modelCommand;
 
-        private bool CanRunModel() => !IsRunning && (ModelAnalysisChoice.Value == ModelAnalysis.Compare || PointLayer?.Layer != null);
+        private bool CanRunModel() => !IsRunning && (ModelAnalysisChoice.Value is ModelAnalysis.Compare or ModelAnalysis.SimulateParametric || PointLayer?.Layer != null);
 
         public ICommand SaveModelPlotCommand => _saveModelPlotCommand ??= new RelayCommand(() => SavePlotAs(ModelPlot), () => HasModelPlot);
         private ICommand _saveModelPlotCommand;
@@ -436,8 +448,15 @@ namespace PointPattern_Pro.UI
         }
 
         /// <summary>Lo llama la pestaña Interacción al terminar, para conectar sus sugerencias con los modelos.</summary>
-        private void RememberInteraction(string layerUri, FunctionKind kind, string conclusion, IEnumerable<string> hints) =>
-            _interactionNote = new InteractionNote(layerUri, InteractionReport.Symbol(kind), conclusion, hints.ToArray());
+        private void RememberInteraction(string layerUri, FunctionKind kind, string conclusion, IReadOnlyList<InteractionReport.ModelingHint> hints, string unit)
+        {
+            _interactionNote = new InteractionNote(layerUri, InteractionReport.Symbol(kind), conclusion, hints.Select(h => h.Text(unit)).ToArray())
+            {
+                HintKinds = hints.Select(h => h.Kind).ToArray(),
+                HintDistances = hints.Select(h => h.Distance).ToArray(),
+            };
+            NotifyPropertyChanged(nameof(ModelStructureHint));
+        }
 
         #endregion
 
@@ -454,6 +473,7 @@ namespace PointPattern_Pro.UI
             {
                 ModelAnalysis.Compare => HistoryModelCompare,
                 ModelAnalysis.Simulate => HistoryModelSimulate,
+                ModelAnalysis.SimulateParametric => HistoryParametric,
                 _ => HistoryModelFit,
             };
             try
@@ -463,6 +483,7 @@ namespace PointPattern_Pro.UI
                 {
                     case ModelAnalysis.Compare: await RunCompareAsync(); break;
                     case ModelAnalysis.Simulate: await RunSimulateAsync(token); break;
+                    case ModelAnalysis.SimulateParametric: await RunParametricSimulationAsync(token); break;
                     default: await RunFitAsync(token); break;
                 }
             }
@@ -487,6 +508,11 @@ namespace PointPattern_Pro.UI
 
         private async Task RunFitAsync(CancellationToken token)
         {
+            if (!IsPoissonStructure)
+            {
+                await RunProcessFitAsync(token);
+                return;
+            }
             // Parámetros
             bool inhom = IsInhomogeneousModel;
             bool multitype = ModelMultitype;
@@ -639,7 +665,7 @@ namespace PointPattern_Pro.UI
                               (r.env == null ? "active la envolvente de L inhomogénea para saber cuánta queda una vez descontada la variación que explica este modelo."
                                              : "la envolvente de L inhomogénea (abajo) dice cuánta queda una vez descontada la variación que explica este modelo."));
                 if (note.Hints.Length > 0)
-                    sb.Append(" Sugerencias de esa pestaña (orientativas, para la fase 5): " + string.Join(" ", note.Hints));
+                    sb.Append(" Sugerencias de esa pestaña (orientativas; pruebe un modelo de Gibbs o de Cox en «Interacción entre puntos»): " + string.Join(" ", note.Hints));
                 warnings.Add(sb.ToString());
             }
 
@@ -669,6 +695,8 @@ namespace PointPattern_Pro.UI
             _fittedModels.RemoveAll(e => e.DataKey == key && e.Label == model.Summary.Formula);
             _fittedModels.Add(new FittedModelEntry(model.Summary.Formula, key, model.Summary, DateTime.Now));
             _lastModel = model;
+            _lastProcess = model;
+            _lastCluster = null;
             _lastModelData = data;
             LastModelText = $"Último modelo: {ModelReport.ModelName(spec)}, {model.Summary.Formula} ({DataLabel(data, multitype)}); AIC = {N(model.Summary.Aic)}.";
             MarkDirty();
@@ -760,6 +788,11 @@ namespace PointPattern_Pro.UI
 
         private async Task RunSimulateAsync(CancellationToken token)
         {
+            if (_lastModel == null && _lastProcess != null)
+            {
+                await RunProcessSimulateAsync(_lastProcess, token);
+                return;
+            }
             var model = _lastModel ?? throw new InvalidOperationException("Ajuste primero un modelo en esta sesión (la simulación usa el último modelo ajustado).");
             var data = _lastModelData;
             int nsim = ParseInt(ModelSimulations, "patrones simulados");
@@ -802,6 +835,11 @@ namespace PointPattern_Pro.UI
             if (analysis == HistoryModelFit)
             {
                 parts.Add("modelo: " + ModelKindChoice.Name);
+                parts.Add("interacción: " + ModelStructureChoice.Name);
+                if (NeedsRadius) parts.Add("r: " + (string.IsNullOrWhiteSpace(ModelRadius) ? "por perfil" : ModelRadius));
+                if (NeedsHardCore) parts.Add("h: " + (string.IsNullOrWhiteSpace(ModelHardCore) ? "estimado" : ModelHardCore));
+                if (NeedsSaturation) parts.Add("saturación: " + ModelSaturation);
+                if (IsCoxStructure) parts.Add($"contraste sobre {CoxStatistic.Name}, r máximo {(string.IsNullOrWhiteSpace(CoxRMax) ? "automático" : CoxRMax)}");
                 parts.Add("multitipo: " + (ModelMultitype ? $"sí (campo «{SelectedMarkField}»" + (ModelTypeInteraction ? ", con interacción tipo × covariables)" : ")") : "no"));
                 if (IsInhomogeneousModel)
                 {
@@ -822,9 +860,10 @@ namespace PointPattern_Pro.UI
             }
             else if (analysis == HistoryModelSimulate)
             {
-                parts.Add($"modelo: {_lastModel?.Summary.Formula ?? "(ninguno)"}");
+                parts.Add($"modelo: {(_lastProcess != null ? _lastProcess.Name + " " + _lastProcess.Formula : "(ninguno)")}");
                 parts.Add($"patrones: {ModelSimulations}, semilla {(_modelRunSeed?.ToString(CultureInfo.InvariantCulture) ?? ModelSeed)}");
             }
+            else if (analysis == HistoryParametric) parts.Add(DescribeParametric());
             else parts.Add($"{_fittedModels.Count} modelos en la lista");
             return string.Join("; ", parts);
         }
@@ -840,7 +879,9 @@ namespace PointPattern_Pro.UI
             "ModelDropOne", "ModelIntensityRaster", "ModelPerTypeRasters", "ModelCellSize", "ModelResidualRaster", "ModelResidualSigma",
             "ModelQuadratTest", "ModelQuadratColumns", "ModelQuadratRows", "ModelLurking", "ModelLurkingCovariate", "ModelEnvelope",
             "ModelEnvelopeSimulations", "ModelEnvelopeType", "ModelSeed", "ModelGlobalTests", "ModelSaveTable", "ModelSimulations",
-            "ModelPlot", "ModelList", "InteractionNote",
+            "ModelPlot", "ModelList", "InteractionNote", "ModelStructure", "ModelRadius", "ModelHardCore", "ModelSaturation",
+            "CoxStatistic", "CoxRMax", "ParametricModel", "SimIntensity", "SimGamma", "SimR", "SimHardCore", "SimSaturation",
+            "SimKappa", "SimMu", "SimScale", "SimSigma2", "SimUseWindowLayer",
         };
 
         private static string[] ModelPersistedProperties => new[]
@@ -850,6 +891,9 @@ namespace PointPattern_Pro.UI
             nameof(ModelResidualRaster), nameof(ModelResidualSigma), nameof(ModelQuadratTest), nameof(ModelQuadratColumns), nameof(ModelQuadratRows),
             nameof(ModelLurking), nameof(ModelLurkingCovariate), nameof(ModelEnvelope), nameof(ModelEnvelopeSimulations), nameof(ModelEnvelopeType),
             nameof(ModelSeed), nameof(ModelGlobalTests), nameof(ModelSaveTable), nameof(ModelSimulations), nameof(ModelPlot),
+            nameof(ModelStructureChoice), nameof(ModelRadius), nameof(ModelHardCore), nameof(ModelSaturation), nameof(CoxStatistic), nameof(CoxRMax),
+            nameof(ParametricModelChoice), nameof(SimIntensity), nameof(SimGamma), nameof(SimR), nameof(SimHardCore), nameof(SimSaturation),
+            nameof(SimKappa), nameof(SimMu), nameof(SimScale), nameof(SimSigma2), nameof(SimUseWindowLayer),
         };
 
         private void CollectModelSettings(Dictionary<string, string> d)
@@ -886,6 +930,23 @@ namespace PointPattern_Pro.UI
             d["ModelPlot"] = SerializePlot(ModelPlot);
             d["ModelList"] = SerializeModelList();
             d["InteractionNote"] = SerializeNote(_interactionNote);
+            d["ModelStructure"] = ModelStructureChoice.Value.ToString();
+            d["ModelRadius"] = ModelRadius;
+            d["ModelHardCore"] = ModelHardCore;
+            d["ModelSaturation"] = ModelSaturation;
+            d["CoxStatistic"] = CoxStatistic.Value.ToString();
+            d["CoxRMax"] = CoxRMax;
+            d["ParametricModel"] = ParametricModelChoice.Value.ToString();
+            d["SimIntensity"] = SimIntensity;
+            d["SimGamma"] = SimGamma;
+            d["SimR"] = SimR;
+            d["SimHardCore"] = SimHardCore;
+            d["SimSaturation"] = SimSaturation;
+            d["SimKappa"] = SimKappa;
+            d["SimMu"] = SimMu;
+            d["SimScale"] = SimScale;
+            d["SimSigma2"] = SimSigma2;
+            d["SimUseWindowLayer"] = SimUseWindowLayer.ToString(inv);
         }
 
         private void ApplyModelSettings(Func<string, string> get)
@@ -898,6 +959,23 @@ namespace PointPattern_Pro.UI
             ModelKindChoice = Pick(ModelKinds, "ModelKind", ModelKindChoice);
             ModelTrend = Pick(ModelTrends, "ModelTrend", ModelTrend);
             ModelEnvelopeType = Pick(EnvelopeTypes, "ModelEnvelopeType", ModelEnvelopeType);
+            ModelStructureChoice = Pick(ModelStructures, "ModelStructure", ModelStructureChoice);
+            CoxStatistic = Pick(CoxStatistics, "CoxStatistic", CoxStatistic);
+            if (get("ModelRadius") is string mr) ModelRadius = mr;
+            if (get("ModelHardCore") is string mh) ModelHardCore = mh;
+            if (get("ModelSaturation") is string msat && msat.Length > 0) ModelSaturation = msat;
+            if (get("CoxRMax") is string crm) CoxRMax = crm;
+            ParametricModelChoice = Pick(ParametricModels, "ParametricModel", ParametricModelChoice);
+            if (get("SimIntensity") is string si) SimIntensity = si;
+            if (get("SimGamma") is string sgm && sgm.Length > 0) SimGamma = sgm;
+            if (get("SimR") is string sr) SimR = sr;
+            if (get("SimHardCore") is string sh) SimHardCore = sh;
+            if (get("SimSaturation") is string ss && ss.Length > 0) SimSaturation = ss;
+            if (get("SimKappa") is string sk) SimKappa = sk;
+            if (get("SimMu") is string smu) SimMu = smu;
+            if (get("SimScale") is string ssc) SimScale = ssc;
+            if (get("SimSigma2") is string ss2 && ss2.Length > 0) SimSigma2 = ss2;
+            if (Bool("SimUseWindowLayer") is bool suw) SimUseWindowLayer = suw;
             if (Bool("ModelMultitype") is bool mm) ModelMultitype = mm;
             if (Bool("ModelTypeInteraction") is bool mti) ModelTypeInteraction = mti;
             if (Bool("ModelDropOne") is bool mdo) ModelDropOne = mdo;
@@ -921,6 +999,8 @@ namespace PointPattern_Pro.UI
             DeserializeModelList(get("ModelList"));
             _interactionNote = DeserializeNote(get("InteractionNote"));
             _lastModel = null;
+            _lastProcess = null;
+            _lastCluster = null;
             _lastModelData = null;
             LastModelText = _fittedModels.Count > 0
                 ? $"Hay {_fittedModels.Count} modelos guardados para comparar. Para simular, vuelva a ajustar el modelo en esta sesión."
@@ -960,6 +1040,18 @@ namespace PointPattern_Pro.UI
             base.OnClick();
             if (AnalyzerDockpaneViewModel.Current is AnalyzerDockpaneViewModel pane)
                 pane.ModelAnalysisChoice = pane.ModelAnalyses[1];
+        }
+    }
+
+    internal class ModelSimulateParametricButton : ShowAnalyzerButtonBase
+    {
+        protected override AnalyzerTab Tab => AnalyzerTab.Models;
+
+        protected override void OnClick()
+        {
+            base.OnClick();
+            if (AnalyzerDockpaneViewModel.Current is AnalyzerDockpaneViewModel pane)
+                pane.ModelAnalysisChoice = pane.ModelAnalyses[3];
         }
     }
 

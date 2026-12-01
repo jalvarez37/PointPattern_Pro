@@ -5,10 +5,14 @@ using PointPatterns.Interaction;
 namespace PointPatterns.Models;
 
 /// <summary>Un modelo ajustado en la sesión, para la tabla de comparación.</summary>
-public sealed record FittedModelEntry(string Label, string DataKey, PoissonFitSummary Summary, DateTime Fitted);
+public sealed record FittedModelEntry(string Label, string DataKey, PoissonFitSummary? Summary, DateTime Fitted)
+{
+    /// <summary>Modelo de Cox (sin AIC: se ajusta por contraste mínimo). Summary es null en ese caso.</summary>
+    public ClusterFitSummary? Cluster { get; init; }
+}
 
 /// <summary>Textos de resultados de la fase de modelos, en español.</summary>
-public static class ModelReport
+public static partial class ModelReport
 {
     private static readonly CultureInfo Es = CultureInfo.GetCultureInfo("es-CO");
 
@@ -240,10 +244,10 @@ public static class ModelReport
         else if (clustered)
             sb.AppendLine("Queda agregación que las covariables no explican: los puntos se agrupan más de lo que predice el modelo de Poisson. " +
                           "Los errores estándar del ajuste están subestimados. Candidatos: un modelo de Cox (Thomas o Matérn) con estas covariables, " +
-                          "o una covariable que falta. (Modelos de Cox: fase 5.)");
+                          "o una covariable que falta. Ajústelo eligiendo un modelo de Cox en «Interacción entre puntos».");
         else
             sb.AppendLine("Hay inhibición (regularidad) que el modelo no explica: los puntos se repelen. Candidato: un modelo de Gibbs de Strauss " +
-                          "con estas covariables (fase 5).");
+                          "con estas covariables, en «Interacción entre puntos».");
         return sb.ToString();
     }
 
@@ -262,21 +266,28 @@ public static class ModelReport
     public static string Comparison(IReadOnlyList<FittedModelEntry> models)
     {
         var sb = new StringBuilder();
-        if (models.Count == 0)
+        var cox = models.Where(m => m.Summary == null && m.Cluster != null).ToList();
+        models = models.Where(m => m.Summary != null).ToList();
+        if (models.Count == 0 && cox.Count == 0)
         {
             sb.AppendLine("Todavía no hay modelos ajustados en esta sesión para estos datos.");
             return sb.ToString();
         }
-        var ordered = models.OrderBy(m => m.Summary.Aic).ToList();
-        double best = ordered[0].Summary.Aic;
-        var weights = ordered.Select(m => Math.Exp(-0.5 * (m.Summary.Aic - best))).ToArray();
+        if (models.Count == 0)
+        {
+            sb.Append(CoxComparison(cox));
+            return sb.ToString();
+        }
+        var ordered = models.OrderBy(m => m.Summary!.Aic).ToList();
+        double best = ordered[0].Summary!.Aic;
+        var weights = ordered.Select(m => Math.Exp(-0.5 * (m.Summary!.Aic - best))).ToArray();
         double sw = weights.Sum();
         sb.AppendLine($"COMPARACIÓN DE {models.Count} MODELOS AJUSTADOS A LOS MISMOS DATOS (ordenados por AIC)");
         sb.AppendLine($"  {"#",2} {"modelo",-44} {"p",3} {"log L",12} {"AIC",12} {"ΔAIC",8} {"peso",6}");
         for (int i = 0; i < ordered.Count; i++)
         {
             var m = ordered[i];
-            sb.AppendLine($"  {i + 1,2} {Trim(m.Label, 44),-44} {m.Summary.Parameters,3} {N(m.Summary.LogLikelihood, "F2"),12} {N(m.Summary.Aic, "F2"),12} " +
+            sb.AppendLine($"  {i + 1,2} {Trim(m.Label, 44),-44} {m.Summary!.Parameters,3} {N(m.Summary.LogLikelihood, "F2"),12} {N(m.Summary.Aic, "F2"),12} " +
                           $"{N(m.Summary.Aic - best, "F1"),8} {N(weights[i] / sw, "0.00"),6}");
         }
         sb.AppendLine("  ΔAIC < 2: apoyo comparable al mejor; 4–7: bastante menos; > 10: prácticamente ninguno. El peso de Akaike es la");
@@ -287,8 +298,9 @@ public static class ModelReport
             for (int j = 0; j < models.Count; j++)
             {
                 if (i == j) continue;
-                var a = models[i].Summary;
-                var b = models[j].Summary;
+                var a = models[i].Summary!;
+                var b = models[j].Summary!;
+                if (a.IsPseudoLikelihood || b.IsPseudoLikelihood) continue;
                 if (a.Parameters >= b.Parameters) continue;
                 var an = a.Coefficients.Select(c => c.Name).ToHashSet();
                 if (!an.IsSubsetOf(b.Coefficients.Select(c => c.Name))) continue;
@@ -304,6 +316,26 @@ public static class ModelReport
         sb.AppendLine();
         sb.AppendLine("  ! El AIC y la razón de verosimilitudes suponen independencia (Poisson): con agregación no explicada favorecen");
         sb.AppendLine("    modelos demasiado complejos. Solo se comparan modelos ajustados a la misma capa, ventana y selección.");
+        if (models.Any(m => m.Summary!.IsPseudoLikelihood))
+        {
+            sb.AppendLine("  ! En los modelos de Gibbs, log L es la log-pseudoverosimilitud y el AIC usa la penalización de Takeuchi; con la corrección");
+            sb.AppendLine("    de borde cuentan menos puntos, así que comparar su AIC con el de un Poisson es solo orientativo.");
+        }
+        if (cox.Count > 0) sb.AppendLine().Append(CoxComparison(cox));
+        return sb.ToString();
+    }
+
+    private static string CoxComparison(IReadOnlyList<FittedModelEntry> cox)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("MODELOS DE COX (contraste mínimo: no tienen AIC; el contraste solo se compara con la misma función y el mismo rango de r)");
+        foreach (var g in cox.GroupBy(m => (m.Cluster!.Statistic, m.Cluster.RMax)))
+        {
+            sb.AppendLine($"  Sobre {(g.Key.Statistic == ContrastStatistic.K ? "K" : "g")}, r hasta {N(g.Key.RMax)}:");
+            foreach (var m in g.OrderBy(m => m.Cluster!.Contrast))
+                sb.AppendLine($"    {Trim(m.Label, 60),-60} contraste = {N(m.Cluster!.Contrast, "G5")}");
+        }
+        sb.AppendLine("  Un contraste menor ajusta mejor esa función, pero no penaliza la complejidad: decida con la envolvente de L de cada modelo.");
         return sb.ToString();
     }
 

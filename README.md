@@ -101,6 +101,35 @@ Pestaña **Modelos** del analizador y grupo «Modelos» del ribbon («Ajustar mo
 
 El motor está en `src/PointPatterns.Core/Models`; K, L y g inhomogéneas en `Interaction/InhomogeneousFunctions.cs`.
 
+## Fase 5: modelos de Gibbs y de Cox
+
+En la pestaña **Modelos**, «Interacción entre puntos» agrega a la tendencia (homogénea, con covariables o multitipo):
+
+- **Gibbs** (inhibición): Strauss, núcleo duro, Strauss con núcleo duro y saturación de Geyer (que también admite
+  agregación). Con un patrón multitipo, la interacción es multitipo (un γ por par de tipos). Se ajustan por máxima
+  pseudoverosimilitud con la cuadratura de Berman-Turner y corrección de borde; los errores estándar son los de
+  Coeurjolly y Rubak (2013) y el AIC usa la penalización de Takeuchi, como `vcov.ppm` y `AIC.ppm`. Si r queda vacío se
+  elige por **perfil** de la pseudoverosimilitud entre 12 radios alrededor de la pista de la pestaña Interacción
+  (radio de inhibición o escala de cúmulos). Si ningún par de datos está a distancia ≤ r, γ̂ = 0 exacto.
+- **Cox** (agregación): cúmulos de Thomas, de Matérn y log-gaussiano (LGCP, covarianza exponencial), por contraste
+  mínimo sobre K o g (q = 1/4, p = 2), con la tendencia de un Poisson previo y K o g inhomogéneas si hay covariables.
+- **Simulación**: Gibbs por nacimiento y muerte de Metropolis-Hastings (en la ventana agrandada si es estacionario);
+  Thomas y Matérn por padres e hijos (adelgazados por la tendencia); LGCP con un campo gaussiano por incrustación
+  circulante (FFT).
+- **Diagnóstico**: envolvente de L (o L inhomogénea) bajo el modelo ajustado, con tests DCLF y MAD; gráfico del perfil
+  de r o de la función observada frente a la del modelo de Cox.
+- **Comparación**: los Gibbs entran en la tabla por AIC (con aviso de que es pseudoverosimilitud); los Cox se listan
+  por su contraste. **Salidas**: PP_Modelo_Coeficientes (Gibbs), PP_Modelo_Cox, PP_Intensidad_Cox, PP_Funcion_L_Modelo
+  y PP_Simulacion.
+
+**Simular con parámetros** (botón del ribbon, o «Simular un modelo con parámetros dados» en la pestaña Modelos): genera
+patrones aleatorios (CSR), regulares (Strauss, núcleo duro, Strauss con núcleo duro, Geyer con γ < 1) o agregados (Geyer
+con γ > 1, Thomas, Matérn, LGCP) con los parámetros que se escriban, sobre la capa de polígonos de la ventana o la
+extensión visible del mapa, como PP_Simulacion. Pide solo los parámetros del modelo elegido y puede copiar los del último
+modelo ajustado.
+
+El área-interacción queda fuera (necesita el área exacta de una unión de discos recortada a la ventana).
+
 ## Validación
 
 Cada método se compara con spatstat 3.4 sobre `cells` (regular), `redwood` (agregado), `japanesepines` (CSR)
@@ -119,6 +148,7 @@ Rscript tools/R/generate_fixtures.R
 Rscript tools/R/generate_interaction_fixtures.R
 Rscript tools/R/generate_marked_fixtures.R
 Rscript tools/R/generate_model_fixtures.R
+Rscript tools/R/generate_gibbs_fixtures.R
 ```
 
 En la fase 2, K, L, G, J, las envolventes y los tests DCLF y MAD coinciden con spatstat 3.5 a 1e-6 (los tests
@@ -141,6 +171,13 @@ datos, cuadratura por defecto y razón de verosimilitudes coinciden con `ppm()` 
 (`fast = FALSE`) coinciden a 1e-6 y la variable al acecho a 1e-5. En polígonos la grilla de ficticios difiere de la de
 spatstat (que usa centroides de píxeles), así que se valida también con su misma cuadratura; el test de cuadrantes del
 modelo integra λ̂ con la cuadratura del ajuste y spatstat sobre una imagen de píxeles (≈ 1 % de diferencia).
+
+En la fase 5, los modelos de Gibbs (`cells`: Strauss, Strauss con x, núcleo duro, Strauss con núcleo duro y perfil de
+r; `redwood`: Geyer; `amacrine`: Strauss y núcleo duro multitipo) coinciden con `ppm()` y `profilepl()` a 1e-6 en
+coeficientes y log-pseudoverosimilitud, y a 1e-5 en errores estándar, covarianza y AIC. Los de Cox (`redwood`: Thomas,
+Matérn y LGCP sobre K, Thomas sobre g) reproducen las funciones teóricas de spatstat a 1e-6 y el mínimo del contraste de
+`kppm()` a 1e-6 (los parámetros a 1e-3, porque el contraste es muy plano). Las simulaciones se validan
+estadísticamente (número medio de puntos, núcleo duro respetado, parámetros recuperados al reajustar).
 
 spatstat (GPL) solo se usa para producir valores de referencia; su código no se porta ni se distribuye.
 

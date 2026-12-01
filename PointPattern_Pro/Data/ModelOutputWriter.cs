@@ -115,7 +115,7 @@ namespace PointPattern_Pro.Data
                     Field("ExpSuperior", FieldType.Double, "e^β, límite superior IC 95 %"),
                     new FieldDescription("Formula", FieldType.String) { Length = 1024, AliasName = "Fórmula del modelo" },
                     Field("AIC", FieldType.Double, "AIC del modelo"),
-                    Field("LogL", FieldType.Double, "Log-verosimilitud del modelo"),
+                    Field("LogL", FieldType.Double, "Log-verosimilitud (o pseudoverosimilitud, en Gibbs) del modelo"),
                 };
                 using var gdb = new Geodatabase(new FileGeodatabaseConnectionPath(new Uri(gdbPath)));
                 var schema = new SchemaBuilder(gdb);
@@ -140,9 +140,66 @@ namespace PointPattern_Pro.Data
                         buffer["ExpBeta"] = V(c.Ratio);
                         buffer["ExpInferior"] = V(Math.Exp(c.Lower));
                         buffer["ExpSuperior"] = V(Math.Exp(c.Upper));
-                        buffer["Formula"] = s.Formula;
+                        buffer["Formula"] = s.Interaction == null ? s.Formula : $"{s.Formula}; interacción: {s.Interaction}";
                         buffer["AIC"] = V(s.Aic);
                         buffer["LogL"] = V(s.LogLikelihood);
+                        cursor.Insert(buffer);
+                    }
+                    cursor.Flush();
+                });
+                if (map != null) StandaloneTableFactory.Instance.CreateStandaloneTable(new Uri(output), map, 0, name);
+                return output;
+            });
+
+        public const string ClusterTable = "PP_Modelo_Cox";
+
+        /// <summary>Parámetros de un modelo de Cox como tabla PP_Modelo_Cox (reemplaza la anterior).</summary>
+        public static Task<string> WriteClusterParametersAsync(string model, ClusterFitSummary s, IReadOnlyList<(string Name, double Value, string Description)> rows) =>
+            QueuedTask.Run(() =>
+            {
+                string gdbPath = Project.Current.DefaultGeodatabasePath;
+                string name = ClusterTable;
+                string output = Path.Combine(gdbPath, name);
+                var map = MapView.Active?.Map;
+                if (map != null)
+                {
+                    var old = map.GetStandaloneTablesAsFlattenedList().Where(t =>
+                    {
+                        try { return string.Equals(Path.GetFullPath(t.GetPath().LocalPath), Path.GetFullPath(output), StringComparison.OrdinalIgnoreCase); }
+                        catch (Exception) { return false; }
+                    }).ToList();
+                    if (old.Count > 0) map.RemoveStandaloneTables(old);
+                }
+                var fields = new List<FieldDescription>
+                {
+                    new FieldDescription("Parametro", FieldType.String) { Length = 64, AliasName = "Parámetro" },
+                    Field("Valor", FieldType.Double, "Valor estimado"),
+                    new FieldDescription("Descripcion", FieldType.String) { Length = 255, AliasName = "Descripción" },
+                    new FieldDescription("Modelo", FieldType.String) { Length = 255, AliasName = "Modelo" },
+                    new FieldDescription("Formula", FieldType.String) { Length = 1024, AliasName = "Tendencia" },
+                    Field("Contraste", FieldType.Double, "Valor del contraste mínimo"),
+                };
+                using var gdb = new Geodatabase(new FileGeodatabaseConnectionPath(new Uri(gdbPath)));
+                var schema = new SchemaBuilder(gdb);
+                var existing = gdb.GetDefinitions<TableDefinition>().FirstOrDefault(d => string.Equals(d.GetName(), name, StringComparison.OrdinalIgnoreCase));
+                if (existing != null) schema.Delete(new TableDescription(existing));
+                schema.Create(new TableDescription(name, fields));
+                if (!schema.Build())
+                    throw new InvalidOperationException($"No se pudo crear {name}:{Environment.NewLine}" + string.Join(Environment.NewLine, schema.ErrorMessages));
+                ActionLog.Info(existing != null ? "Tabla reemplazada" : "Tabla creada", output);
+                gdb.ApplyEdits(() =>
+                {
+                    using var table = gdb.OpenDataset<Table>(name);
+                    using var buffer = table.CreateRowBuffer();
+                    using var cursor = table.CreateInsertCursor();
+                    foreach (var (n, v, d) in rows)
+                    {
+                        buffer["Parametro"] = n;
+                        buffer["Valor"] = V(v);
+                        buffer["Descripcion"] = d;
+                        buffer["Modelo"] = model;
+                        buffer["Formula"] = s.Formula;
+                        buffer["Contraste"] = V(s.Contrast);
                         cursor.Insert(buffer);
                     }
                     cursor.Flush();

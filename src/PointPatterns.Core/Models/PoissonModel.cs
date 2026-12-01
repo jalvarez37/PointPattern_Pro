@@ -26,8 +26,19 @@ public sealed record PoissonFitSummary
     /// <summary>Log-verosimilitud maximizada (aproximación de Berman-Turner: Σ log λ(xᵢ) − Σ wⱼ λ(uⱼ)).</summary>
     public required double LogLikelihood { get; init; }
     public int Parameters => Coefficients.Length;
-    /// <summary>AIC = −2 log L + 2p.</summary>
-    public double Aic => -2 * LogLikelihood + 2 * Parameters;
+    /// <summary>
+    /// AIC = −2 log L + 2p. En los modelos de Gibbs, log L es la log-pseudoverosimilitud y la penalización es la
+    /// de Takeuchi, tr(A₁⁻¹Σ) (<see cref="AicPenalty"/>), como AIC.ppm de spatstat.
+    /// </summary>
+    public double Aic => -2 * LogLikelihood + 2 * (AicPenalty ?? Parameters);
+    /// <summary>Penalización del AIC si no es el número de parámetros (modelos de Gibbs: Takeuchi).</summary>
+    public double? AicPenalty { get; init; }
+    /// <summary>Interacción de un modelo de Gibbs (null en los de Poisson).</summary>
+    public string? Interaction { get; init; }
+    /// <summary>Distancia de la corrección de borde de la pseudoverosimilitud (0 sin corrección).</summary>
+    public double BorderDistance { get; init; }
+    /// <summary>Verdadero si log L es una log-pseudoverosimilitud (modelo de Gibbs).</summary>
+    public bool IsPseudoLikelihood => Interaction != null;
     public required bool Converged { get; init; }
     public required int Iterations { get; init; }
     /// <summary>Puntos de datos del patrón.</summary>
@@ -65,7 +76,7 @@ public sealed record LurkingResult(string Covariate, double[] Value, double[] Em
 /// mínimos cuadrados iterativamente reponderados (Baddeley y Turner 2000; Baddeley, Rubak y Turner 2015,
 /// cap. 9). Sin covariables es el Poisson homogéneo: λ = n/|W|.
 /// </summary>
-public sealed class PoissonModel
+public sealed class PoissonModel : IPointProcessModel
 {
     private PoissonModel(Design design, Quadrature q, double[] beta, double[,] cov, PoissonFitSummary summary,
                          bool[] used, double[][] rows, double[] lambda, Window window, IReadOnlyDictionary<string, Covariate> covariates)
@@ -97,6 +108,10 @@ public sealed class PoissonModel
     /// <summary>λ̂ en cada punto de cuadratura (NaN en los no usados).</summary>
     public double[] FittedAtQuadrature { get; }
     public bool IsMultitype => Spec.Multitype;
+    public string Name => ModelReport.ModelName(Spec);
+    public string Formula => Summary.Formula;
+    private double[]? _bounds;
+    (List<Point2D> Points, List<int> Marks) IPointProcessModel.Simulate(Random rng) => Simulate(rng, _bounds ??= IntensityBounds());
     public string[]? Types => Design.Types;
     public int TypeCount => Design.Types?.Length ?? 1;
 
@@ -152,7 +167,7 @@ public sealed class PoissonModel
         if (dataUsed == 0) throw new InvalidOperationException("Ningún punto de datos tiene valores de todas las covariables (¿los rásteres cubren la ventana?).");
         if (dataUsed <= p) throw new InvalidOperationException($"El modelo tiene {p} parámetros y solo {dataUsed} puntos con covariables: simplifíquelo.");
 
-        var (beta, cov, logL, iters, converged, maxStd) = Irls(q, rows, used, p, cancel, design);
+        var (beta, cov, logL, iters, converged, maxStd) = Irls(q.Weights, q.IsData, rows, used, p, design.Columns.Select(c => c.Name).ToArray(), cancel);
 
         var lambda = new double[n];
         for (int j = 0; j < n; j++) lambda[j] = used[j] ? Math.Exp(Dot(beta, rows[j])) : double.NaN;
@@ -219,10 +234,10 @@ public sealed class PoissonModel
     /// Newton-Raphson (equivalente a IRLS con enlace logarítmico) sobre columnas estandarizadas, con reducción
     /// del paso si la verosimilitud baja. Devuelve β y su covarianza en la escala original.
     /// </summary>
-    private static (double[] Beta, double[,] Cov, double LogL, int Iterations, bool Converged, double MaxStd) Irls(
-        Quadrature q, double[][] rows, bool[] used, int p, CancellationToken cancel, Design design)
+    internal static (double[] Beta, double[,] Cov, double LogL, int Iterations, bool Converged, double MaxStd) Irls(
+        double[] weights, bool[] isData, double[][] rows, bool[] used, int p, string[] names, CancellationToken cancel)
     {
-        int n = q.Count;
+        int n = weights.Length;
         var idx = Enumerable.Range(0, n).Where(j => used[j]).ToArray();
         int m = idx.Length;
 
@@ -238,7 +253,7 @@ public sealed class PoissonModel
             foreach (int j in idx) { double d = rows[j][c] - mu; s2 += d * d; }
             double sdev = Math.Sqrt(s2 / m);
             if (!(sdev > 0))
-                throw new InvalidOperationException($"La columna «{design.Columns[c].Name}» es constante en la ventana: no se puede estimar su efecto.");
+                throw new InvalidOperationException($"La columna «{names[c]}» es constante en la ventana: no se puede estimar su efecto.");
             mean[c] = mu;
             sd[c] = sdev;
         }
@@ -252,8 +267,8 @@ public sealed class PoissonModel
             row[0] = 1;
             for (int c = 1; c < p; c++) row[c] = (rows[j][c] - mean[c]) / sd[c];
             xs[a] = row;
-            w[a] = q.Weights[j];
-            y[a] = q.IsData[j];
+            w[a] = weights[j];
+            y[a] = isData[j];
         }
         int nData = y.Count(v => v);
         double wSum = w.Sum();
