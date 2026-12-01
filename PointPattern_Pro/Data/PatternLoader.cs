@@ -210,6 +210,29 @@ namespace PointPattern_Pro.Data
                 .ToList();
         }
 
+        /// <summary>
+        /// Área donde simular un modelo: los polígonos de una capa (unidos) o, si no hay capa, la extensión visible del
+        /// mapa activo. Exige coordenadas proyectadas. Llamar dentro de QueuedTask.Run.
+        /// </summary>
+        public static (Window Window, SpatialReference Sr, string Unit, string Description) LoadArea(FeatureLayer polygonLayer)
+        {
+            if (polygonLayer != null)
+            {
+                var sr = polygonLayer.GetSpatialReference();
+                if (sr == null || !sr.IsProjected)
+                    throw new InvalidOperationException("La capa del área debe estar en un sistema de coordenadas proyectado (las distancias se miden en el plano).");
+                var (w, _) = ReadWindow(polygonLayer, sr);
+                return (w, sr, UnitAbbreviation(sr), $"capa «{polygonLayer.Name}»");
+            }
+            var view = MapView.Active ?? throw new InvalidOperationException("Abra un mapa: el área es la extensión visible del mapa activo.");
+            var ext = view.Extent;
+            var msr = ext.SpatialReference ?? view.Map.SpatialReference;
+            if (msr == null || !msr.IsProjected)
+                throw new InvalidOperationException("El mapa debe estar en un sistema de coordenadas proyectado para simular sobre su extensión (o elija una capa de polígonos).");
+            if (!(ext.Width > 0) || !(ext.Height > 0)) throw new InvalidOperationException("La extensión del mapa está vacía.");
+            return (Window.Rectangle(ext.XMin, ext.XMax, ext.YMin, ext.YMax), msr, UnitAbbreviation(msr), "extensión visible del mapa");
+        }
+
         private static (Window, Polygon) ReadWindow(FeatureLayer layer, SpatialReference sr)
         {
             if (layer.ShapeType != esriGeometryType.esriGeometryPolygon)

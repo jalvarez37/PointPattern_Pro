@@ -107,3 +107,51 @@ public class ClusterTests
         Assert.InRange(v, 1.6, 2.4);
     }
 }
+
+/// <summary>Simulación de modelos con parámetros dados (sin ajuste).</summary>
+public class ParametricSimulationTests
+{
+    private static readonly PointPatterns.Geometry.Window Unit = PointPatterns.Geometry.Window.Rectangle(0, 1, 0, 1);
+
+    private static double MeanCount(ParametricSpec p, int n = 40)
+    {
+        var m = ParametricSimulation.Create(Unit, p);
+        var sim = ParametricSimulation.Simulator(m, p);
+        return Enumerable.Range(0, n).Select(i => sim(new Random(Envelopes.SeedFor(11, i))).Points.Count).Average();
+    }
+
+    [Fact]
+    public void Poisson_and_cluster_models_have_the_requested_intensity()
+    {
+        Assert.InRange(MeanCount(new ParametricSpec { Model = ParametricModel.Poisson, Intensity = 100 }), 95, 105);
+        Assert.InRange(MeanCount(new ParametricSpec { Model = ParametricModel.Thomas, Kappa = 20, Mu = 5, Scale = 0.03 }, 200), 85, 115);
+        Assert.InRange(MeanCount(new ParametricSpec { Model = ParametricModel.Matern, Kappa = 20, Mu = 5, Scale = 0.05 }, 200), 85, 115);
+        Assert.InRange(MeanCount(new ParametricSpec { Model = ParametricModel.Lgcp, Intensity = 100, Sigma2 = 1, Scale = 0.1 }, 200), 80, 120);
+    }
+
+    [Fact]
+    public void Gibbs_models_are_regular_and_respect_the_hard_core()
+    {
+        var p = new ParametricSpec { Model = ParametricModel.HardCore, Intensity = 200, HardCore = 0.05 };
+        var m = ParametricSimulation.Create(Unit, p);
+        var (pts, _) = m.Simulate(new Random(1));
+        for (int i = 0; i < pts.Count; i++)
+            for (int j = i + 1; j < pts.Count; j++) Assert.True(pts[i].DistanceTo(pts[j]) > 0.05);
+        // Strauss con γ = 0,2 tiene menos puntos que β·|W| y menos pares cercanos que un Poisson con el mismo n.
+        double ns = MeanCount(new ParametricSpec { Model = ParametricModel.Strauss, Intensity = 200, Gamma = 0.2, R = 0.05 }, 10);
+        Assert.InRange(ns, 60, 180);
+        // Geyer con γ > 1 agrega: más pares cercanos que el Poisson.
+        var g = ParametricSimulation.Create(Unit, new ParametricSpec { Model = ParametricModel.Geyer, Intensity = 50, Gamma = 2, R = 0.05, Saturation = 2 });
+        var (gp, _) = g.Simulate(new Random(3));
+        var l = SummaryFunctions.Compute(FunctionKind.L, new PointPattern(gp, Unit), new SummaryFunctionOptions { R = new[] { 0, 0.05 } });
+        Assert.True(l.Values[1] > 0.05);
+    }
+
+    [Fact]
+    public void Invalid_parameters_are_rejected()
+    {
+        Assert.Throws<ArgumentException>(() => ParametricSimulation.Create(Unit, new ParametricSpec { Model = ParametricModel.Strauss, Intensity = 100, Gamma = 2, R = 0.05 }));
+        Assert.Throws<ArgumentException>(() => ParametricSimulation.Create(Unit, new ParametricSpec { Model = ParametricModel.Strauss, Intensity = 100, Gamma = 0.5 }));
+        Assert.Throws<ArgumentException>(() => ParametricSimulation.Create(Unit, new ParametricSpec { Model = ParametricModel.Poisson, Intensity = 1e9 }));
+    }
+}

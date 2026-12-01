@@ -512,9 +512,57 @@
                         <Button Style="{StaticResource RunButton}" Margin="0,6,0,0" Content="Vaciar la lista de modelos" Command="{Binding ClearModelsCommand}"/>
                     </StackPanel>
 
+                    <!-- Simulación con parámetros -->
+                    <StackPanel Visibility="{Binding IsModelSimulateParametric, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Style="{StaticResource Label}" Text="Modelo"/>
+                        <ComboBox ItemsSource="{Binding ParametricModels}" SelectedItem="{Binding ParametricModelChoice}" DisplayMemberPath="Name"/>
+                        <TextBlock Margin="0,2,0,0" Text="{Binding SimModelHelp}" TextWrapping="Wrap" FontSize="11"/>
+                        <Button Style="{StaticResource RunButton}" Margin="0,4,0,0" Content="Usar los parámetros del último modelo ajustado"
+                                Command="{Binding UseFittedParametersCommand}"/>
+                        <TextBlock Margin="0,6,0,0" Text="Parámetros (en las unidades del mapa)" FontWeight="SemiBold"/>
+                        <StackPanel Visibility="{Binding SimNeedsIntensity, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="{Binding SimIntensityLabel}"/>
+                            <TextBox Text="{Binding SimIntensity, UpdateSourceTrigger=PropertyChanged}" ToolTip="Por ejemplo 0.0001 = 1 punto cada 10 000 m²."/>
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding SimNeedsCluster, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="κ: centros de cúmulo por unidad²"/>
+                            <TextBox Text="{Binding SimKappa, UpdateSourceTrigger=PropertyChanged}"/>
+                            <TextBlock Text="μ: puntos por cúmulo (media)"/>
+                            <TextBox Text="{Binding SimMu, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding SimNeedsGamma, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="γ: interacción (1 = ninguna)"/>
+                            <TextBox Text="{Binding SimGamma, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding SimNeedsR, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="r: radio de interacción"/>
+                            <TextBox Text="{Binding SimR, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding SimNeedsHardCore, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="h: distancia mínima (núcleo duro)"/>
+                            <TextBox Text="{Binding SimHardCore, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding SimNeedsSaturation, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="Saturación (vecinos que cuenta cada punto)"/>
+                            <TextBox Text="{Binding SimSaturation, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding SimNeedsScale, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="{Binding SimScaleLabel}"/>
+                            <TextBox Text="{Binding SimScale, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding SimNeedsSigma2, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="σ²: varianza de log Λ"/>
+                            <TextBox Text="{Binding SimSigma2, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Label}" Text="Área"/>
+                        <RadioButton Content="Extensión visible del mapa" IsChecked="{Binding SimUseMapExtent}"/>
+                        <RadioButton Content="Capa de polígonos de la ventana (pestaña Datos)" IsChecked="{Binding SimUseWindowLayer}"/>
+                    </StackPanel>
+
                     <!-- Simulación -->
-                    <StackPanel Visibility="{Binding IsModelSimulate, Converter={StaticResource BoolToVis}}">
-                        <TextBlock Margin="0,6,0,0" Text="{Binding LastModelText}" TextWrapping="Wrap" FontSize="11"/>
+                    <StackPanel Visibility="{Binding IsAnyModelSimulation, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Margin="0,6,0,0" Text="{Binding LastModelText}" TextWrapping="Wrap" FontSize="11"
+                                   Visibility="{Binding IsModelSimulate, Converter={StaticResource BoolToVis}}"/>
                         <Grid Margin="0,6,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>

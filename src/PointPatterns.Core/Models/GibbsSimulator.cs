@@ -32,9 +32,12 @@ public sealed class GibbsSimulator
     public GibbsSimulator(GibbsModel model, int? steps = null)
     {
         _model = model;
-        int n = model.Data.Count;
-        Steps = steps ?? Math.Max(200_000, 100 * n);
+        // Sin datos (modelo dado por parámetros) se toma β·|W| como tamaño de referencia.
+        double n = model.Data.Count > 0 ? model.Data.Count : Math.Min(model.TrendAt(Center(model.Window), 0) * model.Window.Area, 1e6);
+        Steps = steps ?? (int)Math.Min(20_000_000, Math.Max(200_000, 100 * n));
     }
+
+    private static Point2D Center(Window w) => new(w.Bounds.MinX + w.Bounds.Width / 2, w.Bounds.MinY + w.Bounds.Height / 2);
 
     /// <summary>Pasos de Metropolis-Hastings (por defecto el mayor entre 200 000 y 100 por punto observado).</summary>
     public int Steps { get; }
@@ -66,7 +69,7 @@ public sealed class GibbsSimulator
         var t = new double[Math.Max(inter.Dim, 1)];
         // Estado inicial: Poisson con la densidad observada (los conflictos de núcleo duro se resuelven solos:
         // un punto imposible se quita siempre que se propone su muerte).
-        double rate = m.Data.Count / Math.Max(w.Area, 1e-300);
+        double rate = m.Data.Count > 0 ? m.Data.Count / Math.Max(w.Area, 1e-300) : Math.Max(constTrend[0], 0) / 2;
         int n0 = Interaction.Envelopes.Poisson(rng, rate * area);
         for (int i = 0; i < n0; i++)
         {

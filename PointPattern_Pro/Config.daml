@@ -48,6 +48,7 @@
           <button refID="PointPattern_Pro_ModelFit" size="large"/>
           <button refID="PointPattern_Pro_ModelCompare" size="large"/>
           <button refID="PointPattern_Pro_ModelSimulate" size="large"/>
+          <button refID="PointPattern_Pro_ModelSimulateParametric" size="large"/>
         </group>
       </groups>
 
@@ -106,6 +107,11 @@
                 loadOnClick="true" keytip="S"
                 smallImage="GenericButtonRed16" largeImage="GenericButtonRed32">
           <tooltip heading="Simular el modelo ajustado">Patrones simulados del último modelo ajustado (Poisson, Gibbs por Metropolis-Hastings o Cox), como capa PP_Simulacion.<disabledText /></tooltip>
+        </button>
+        <button id="PointPattern_Pro_ModelSimulateParametric" caption="Simular con parámetros" className="PointPattern_Pro.UI.ModelSimulateParametricButton"
+                loadOnClick="true" keytip="Z"
+                smallImage="GenericButtonGreen16" largeImage="GenericButtonGreen32">
+          <tooltip heading="Simular un modelo con parámetros dados">Patrón aleatorio (CSR), regular (Strauss, núcleo duro, Geyer) o agregado (Thomas, Matérn, LGCP) sobre una capa de polígonos o la extensión del mapa, con los parámetros que elija.<disabledText /></tooltip>
         </button>
       </controls>
 

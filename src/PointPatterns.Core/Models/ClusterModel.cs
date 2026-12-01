@@ -94,6 +94,69 @@ public sealed class ClusterModel : IPointProcessModel
     public string Formula => Summary.Formula;
     public string Name => ModelReport.ClusterName(Summary.Kind) + (Trend == null ? "" : " con tendencia");
 
+    #region Modelo dado por parámetros
+
+    /// <summary>
+    /// Thomas o Matérn con parámetros dados: κ padres por unidad de área, μ hijos por padre y escala σ (Thomas) o
+    /// R (Matérn); la intensidad es λ = κ·μ.
+    /// </summary>
+    public static ClusterModel FromParameters(Window window, ClusterKind kind, double kappa, double mu, double scale)
+    {
+        if (kind == ClusterKind.Lgcp) throw new ArgumentException("Para el LGCP use FromLgcpParameters.");
+        if (!(kappa > 0) || !(mu > 0) || !(scale > 0)) throw new ArgumentException("κ, μ y la escala deben ser positivos.");
+        double lambda = kappa * mu;
+        double phi = kind == ClusterKind.Thomas ? 1 / (4 * Math.PI * kappa * scale * scale) : 1 / (Math.PI * scale * scale * kappa);
+        var summary = new ClusterFitSummary
+        {
+            Kind = kind,
+            Statistic = ContrastStatistic.K,
+            Formula = "~ 1",
+            Parameters = kind == ClusterKind.Thomas ? new[] { kappa, scale * scale } : new[] { kappa, scale },
+            ParameterNames = kind == ClusterKind.Thomas ? new[] { "kappa", "sigma2" } : new[] { "kappa", "R" },
+            Kappa = kappa,
+            Scale = scale,
+            Mu = mu,
+            Lambda = lambda,
+            Phi = phi,
+            Psib = phi / (1 + phi),
+            Contrast = double.NaN,
+            RMin = 0,
+            RMax = 0,
+            Evaluations = 0,
+            DataCount = 0,
+            WindowArea = window.Area,
+        };
+        return new ClusterModel(summary, window, null, 0);
+    }
+
+    /// <summary>LGCP con intensidad media λ, varianza σ² de log Λ y escala α de la covarianza exponencial.</summary>
+    public static ClusterModel FromLgcpParameters(Window window, double lambda, double sigma2, double alpha)
+    {
+        if (!(lambda > 0) || !(sigma2 > 0) || !(alpha > 0)) throw new ArgumentException("λ, σ² y α deben ser positivos.");
+        var summary = new ClusterFitSummary
+        {
+            Kind = ClusterKind.Lgcp,
+            Statistic = ContrastStatistic.K,
+            Formula = "~ 1",
+            Parameters = new[] { sigma2, alpha },
+            ParameterNames = new[] { "sigma2", "alpha" },
+            Sigma2 = sigma2,
+            Scale = alpha,
+            Mu = Math.Log(lambda) - sigma2 / 2,
+            Lambda = lambda,
+            Phi = Math.Exp(sigma2) - 1,
+            Contrast = double.NaN,
+            RMin = 0,
+            RMax = 0,
+            Evaluations = 0,
+            DataCount = 0,
+            WindowArea = window.Area,
+        };
+        return new ClusterModel(summary, window, null, 0);
+    }
+
+    #endregion
+
     #region Funciones teóricas
 
     /// <summary>Valor de la función teórica K o g del modelo en cada r (parámetros en la forma de spatstat).</summary>

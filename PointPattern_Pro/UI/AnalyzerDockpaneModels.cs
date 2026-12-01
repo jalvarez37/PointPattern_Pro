@@ -27,6 +27,7 @@ namespace PointPattern_Pro.UI
         Fit,
         Compare,
         Simulate,
+        SimulateParametric,
     }
 
     internal enum ModelKind
@@ -111,6 +112,7 @@ namespace PointPattern_Pro.UI
             new Choice<ModelAnalysis>(ModelAnalysis.Fit, "Ajustar un modelo"),
             new Choice<ModelAnalysis>(ModelAnalysis.Compare, "Comparar los modelos ajustados (AIC)"),
             new Choice<ModelAnalysis>(ModelAnalysis.Simulate, "Simular el último modelo ajustado"),
+            new Choice<ModelAnalysis>(ModelAnalysis.SimulateParametric, "Simular un modelo con parámetros dados"),
         };
 
         public IReadOnlyList<Choice<ModelKind>> ModelKinds { get; } = new[]
@@ -138,6 +140,8 @@ namespace PointPattern_Pro.UI
                 NotifyPropertyChanged(nameof(IsModelFit));
                 NotifyPropertyChanged(nameof(IsModelCompare));
                 NotifyPropertyChanged(nameof(IsModelSimulate));
+                NotifyPropertyChanged(nameof(IsModelSimulateParametric));
+                NotifyPropertyChanged(nameof(IsAnyModelSimulation));
                 NotifyPropertyChanged(nameof(ModelCommandText));
             }
         }
@@ -145,10 +149,13 @@ namespace PointPattern_Pro.UI
         public bool IsModelFit => ModelAnalysisChoice.Value == ModelAnalysis.Fit;
         public bool IsModelCompare => ModelAnalysisChoice.Value == ModelAnalysis.Compare;
         public bool IsModelSimulate => ModelAnalysisChoice.Value == ModelAnalysis.Simulate;
+        public bool IsModelSimulateParametric => ModelAnalysisChoice.Value == ModelAnalysis.SimulateParametric;
+        public bool IsAnyModelSimulation => IsModelSimulate || IsModelSimulateParametric;
         public string ModelCommandText => ModelAnalysisChoice.Value switch
         {
             ModelAnalysis.Compare => "Comparar",
             ModelAnalysis.Simulate => "Simular",
+            ModelAnalysis.SimulateParametric => "Simular",
             _ => "Ajustar",
         };
 
@@ -278,7 +285,7 @@ namespace PointPattern_Pro.UI
         public ICommand ModelCommand => _modelCommand ??= new RelayCommand(async () => await RunModelsAsync(), CanRunModel);
         private ICommand _modelCommand;
 
-        private bool CanRunModel() => !IsRunning && (ModelAnalysisChoice.Value == ModelAnalysis.Compare || PointLayer?.Layer != null);
+        private bool CanRunModel() => !IsRunning && (ModelAnalysisChoice.Value is ModelAnalysis.Compare or ModelAnalysis.SimulateParametric || PointLayer?.Layer != null);
 
         public ICommand SaveModelPlotCommand => _saveModelPlotCommand ??= new RelayCommand(() => SavePlotAs(ModelPlot), () => HasModelPlot);
         private ICommand _saveModelPlotCommand;
@@ -466,6 +473,7 @@ namespace PointPattern_Pro.UI
             {
                 ModelAnalysis.Compare => HistoryModelCompare,
                 ModelAnalysis.Simulate => HistoryModelSimulate,
+                ModelAnalysis.SimulateParametric => HistoryParametric,
                 _ => HistoryModelFit,
             };
             try
@@ -475,6 +483,7 @@ namespace PointPattern_Pro.UI
                 {
                     case ModelAnalysis.Compare: await RunCompareAsync(); break;
                     case ModelAnalysis.Simulate: await RunSimulateAsync(token); break;
+                    case ModelAnalysis.SimulateParametric: await RunParametricSimulationAsync(token); break;
                     default: await RunFitAsync(token); break;
                 }
             }
@@ -854,6 +863,7 @@ namespace PointPattern_Pro.UI
                 parts.Add($"modelo: {(_lastProcess != null ? _lastProcess.Name + " " + _lastProcess.Formula : "(ninguno)")}");
                 parts.Add($"patrones: {ModelSimulations}, semilla {(_modelRunSeed?.ToString(CultureInfo.InvariantCulture) ?? ModelSeed)}");
             }
+            else if (analysis == HistoryParametric) parts.Add(DescribeParametric());
             else parts.Add($"{_fittedModels.Count} modelos en la lista");
             return string.Join("; ", parts);
         }
@@ -870,7 +880,8 @@ namespace PointPattern_Pro.UI
             "ModelQuadratTest", "ModelQuadratColumns", "ModelQuadratRows", "ModelLurking", "ModelLurkingCovariate", "ModelEnvelope",
             "ModelEnvelopeSimulations", "ModelEnvelopeType", "ModelSeed", "ModelGlobalTests", "ModelSaveTable", "ModelSimulations",
             "ModelPlot", "ModelList", "InteractionNote", "ModelStructure", "ModelRadius", "ModelHardCore", "ModelSaturation",
-            "CoxStatistic", "CoxRMax",
+            "CoxStatistic", "CoxRMax", "ParametricModel", "SimIntensity", "SimGamma", "SimR", "SimHardCore", "SimSaturation",
+            "SimKappa", "SimMu", "SimScale", "SimSigma2", "SimUseWindowLayer",
         };
 
         private static string[] ModelPersistedProperties => new[]
@@ -881,6 +892,8 @@ namespace PointPattern_Pro.UI
             nameof(ModelLurking), nameof(ModelLurkingCovariate), nameof(ModelEnvelope), nameof(ModelEnvelopeSimulations), nameof(ModelEnvelopeType),
             nameof(ModelSeed), nameof(ModelGlobalTests), nameof(ModelSaveTable), nameof(ModelSimulations), nameof(ModelPlot),
             nameof(ModelStructureChoice), nameof(ModelRadius), nameof(ModelHardCore), nameof(ModelSaturation), nameof(CoxStatistic), nameof(CoxRMax),
+            nameof(ParametricModelChoice), nameof(SimIntensity), nameof(SimGamma), nameof(SimR), nameof(SimHardCore), nameof(SimSaturation),
+            nameof(SimKappa), nameof(SimMu), nameof(SimScale), nameof(SimSigma2), nameof(SimUseWindowLayer),
         };
 
         private void CollectModelSettings(Dictionary<string, string> d)
@@ -923,6 +936,17 @@ namespace PointPattern_Pro.UI
             d["ModelSaturation"] = ModelSaturation;
             d["CoxStatistic"] = CoxStatistic.Value.ToString();
             d["CoxRMax"] = CoxRMax;
+            d["ParametricModel"] = ParametricModelChoice.Value.ToString();
+            d["SimIntensity"] = SimIntensity;
+            d["SimGamma"] = SimGamma;
+            d["SimR"] = SimR;
+            d["SimHardCore"] = SimHardCore;
+            d["SimSaturation"] = SimSaturation;
+            d["SimKappa"] = SimKappa;
+            d["SimMu"] = SimMu;
+            d["SimScale"] = SimScale;
+            d["SimSigma2"] = SimSigma2;
+            d["SimUseWindowLayer"] = SimUseWindowLayer.ToString(inv);
         }
 
         private void ApplyModelSettings(Func<string, string> get)
@@ -941,6 +965,17 @@ namespace PointPattern_Pro.UI
             if (get("ModelHardCore") is string mh) ModelHardCore = mh;
             if (get("ModelSaturation") is string msat && msat.Length > 0) ModelSaturation = msat;
             if (get("CoxRMax") is string crm) CoxRMax = crm;
+            ParametricModelChoice = Pick(ParametricModels, "ParametricModel", ParametricModelChoice);
+            if (get("SimIntensity") is string si) SimIntensity = si;
+            if (get("SimGamma") is string sgm && sgm.Length > 0) SimGamma = sgm;
+            if (get("SimR") is string sr) SimR = sr;
+            if (get("SimHardCore") is string sh) SimHardCore = sh;
+            if (get("SimSaturation") is string ss && ss.Length > 0) SimSaturation = ss;
+            if (get("SimKappa") is string sk) SimKappa = sk;
+            if (get("SimMu") is string smu) SimMu = smu;
+            if (get("SimScale") is string ssc) SimScale = ssc;
+            if (get("SimSigma2") is string ss2 && ss2.Length > 0) SimSigma2 = ss2;
+            if (Bool("SimUseWindowLayer") is bool suw) SimUseWindowLayer = suw;
             if (Bool("ModelMultitype") is bool mm) ModelMultitype = mm;
             if (Bool("ModelTypeInteraction") is bool mti) ModelTypeInteraction = mti;
             if (Bool("ModelDropOne") is bool mdo) ModelDropOne = mdo;
@@ -1005,6 +1040,18 @@ namespace PointPattern_Pro.UI
             base.OnClick();
             if (AnalyzerDockpaneViewModel.Current is AnalyzerDockpaneViewModel pane)
                 pane.ModelAnalysisChoice = pane.ModelAnalyses[1];
+        }
+    }
+
+    internal class ModelSimulateParametricButton : ShowAnalyzerButtonBase
+    {
+        protected override AnalyzerTab Tab => AnalyzerTab.Models;
+
+        protected override void OnClick()
+        {
+            base.OnClick();
+            if (AnalyzerDockpaneViewModel.Current is AnalyzerDockpaneViewModel pane)
+                pane.ModelAnalysisChoice = pane.ModelAnalyses[3];
         }
     }
 

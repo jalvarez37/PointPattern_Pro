@@ -122,6 +122,12 @@ En la pestaña **Modelos**, «Interacción entre puntos» agrega a la tendencia 
   por su contraste. **Salidas**: PP_Modelo_Coeficientes (Gibbs), PP_Modelo_Cox, PP_Intensidad_Cox, PP_Funcion_L_Modelo
   y PP_Simulacion.
 
+**Simular con parámetros** (botón del ribbon, o «Simular un modelo con parámetros dados» en la pestaña Modelos): genera
+patrones aleatorios (CSR), regulares (Strauss, núcleo duro, Strauss con núcleo duro, Geyer con γ < 1) o agregados (Geyer
+con γ > 1, Thomas, Matérn, LGCP) con los parámetros que se escriban, sobre la capa de polígonos de la ventana o la
+extensión visible del mapa, como PP_Simulacion. Pide solo los parámetros del modelo elegido y puede copiar los del último
+modelo ajustado.
+
 El área-interacción queda fuera (necesita el área exacta de una unión de discos recortada a la ventana).
 
 ## Validación

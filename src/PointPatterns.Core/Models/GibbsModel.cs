@@ -399,6 +399,57 @@ public sealed class GibbsModel : IPointProcessModel
 
     #endregion
 
+    #region Modelo dado por parámetros
+
+    /// <summary>
+    /// Modelo de Gibbs estacionario con parámetros dados (para simular sin ajustar): λ(u | x) = β·γ^t(u, x), con el
+    /// núcleo duro si corresponde. γ = 0 en Strauss equivale a un núcleo duro de radio r.
+    /// </summary>
+    public static GibbsModel FromParameters(Window window, double beta, GibbsInteractionSpec interaction, double gamma = 1)
+    {
+        if (!(beta > 0)) throw new ArgumentException("La intensidad β debe ser positiva.");
+        if (interaction.HasHardCore && interaction.HardCore is not > 0) throw new ArgumentException("Indique la distancia de núcleo duro h (> 0).");
+        if (interaction.Kind != GibbsKind.HardCore && !(gamma >= 0)) throw new ArgumentException("γ no puede ser negativo.");
+        if (interaction.Kind == GibbsKind.Strauss && gamma > 1)
+            throw new ArgumentException("El proceso de Strauss solo existe con γ ≤ 1 (inhibición). Para agregación use Geyer o un modelo de Cox.");
+        var inter = ResolvedInteraction.Resolve(interaction, Array.Empty<Point2D>(), null, null);
+        var trend = new PoissonModelSpec();
+        var design = new Design(trend, new Dictionary<string, Covariate>(), null);
+        int pi = inter.Dim;
+        var beta0 = new double[design.P + pi];
+        beta0[0] = Math.Log(beta);
+        var fixedZero = new bool[pi];
+        for (int c = 0; c < pi; c++)
+        {
+            fixedZero[c] = gamma == 0;
+            beta0[design.P + c] = gamma == 0 ? double.NegativeInfinity : Math.Log(gamma);
+        }
+        string Num(double v) => v.ToString("G4", System.Globalization.CultureInfo.InvariantCulture);
+        var summary = new PoissonFitSummary
+        {
+            Formula = trend.Formula,
+            Spec = trend,
+            Coefficients = Array.Empty<CoefficientEstimate>(),
+            Covariance = Array.Empty<double[]>(),
+            LogLikelihood = double.NaN,
+            Converged = true,
+            Iterations = 0,
+            DataCount = 0,
+            DataUsed = 0,
+            QuadratureCount = 0,
+            DummyDropped = 0,
+            AreaDroppedFraction = 0,
+            DummyGrid = 0,
+            WindowArea = window.Area,
+            CovariateDescriptions = Array.Empty<string>(),
+            Interaction = inter.Describe(Num),
+        };
+        return new GibbsModel(design, inter, null!, beta0, fixedZero, summary, window, new Dictionary<string, Covariate>(),
+                              Array.Empty<Point2D>(), null, interaction);
+    }
+
+    #endregion
+
     #region Intensidad condicional y simulación
 
     /// <summary>Término de tendencia exp(βᵀz(u)) del tipo <paramref name="type"/> (NaN donde falta una covariable).</summary>
