@@ -36,7 +36,7 @@ namespace PointPattern_Pro.UI
             "MarkGlobalTests", "MarkAlternative", "MarkSaveTable", "MarkPlot",
             "RiskType", "RiskBandwidth", "RiskSigma", "RiskCellSize", "RiskSurfaces", "RiskSegregationTest", "RiskSimulations",
             "Status", "Results",
-        }.Concat(ModelSettingKeys).Concat(WorkshopSettingKeys).ToArray();
+        }.Concat(ModelSettingKeys).Concat(WorkshopSettingKeys).Concat(LayoutSettingKeys).ToArray();
 
         /// <summary>Propiedades cuyo cambio marca el proyecto como modificado.</summary>
         private static readonly HashSet<string> PersistedProperties = new HashSet<string>
@@ -144,6 +144,7 @@ namespace PointPattern_Pro.UI
             };
             CollectModelSettings(d);
             CollectWorkshopSettings(d);
+            CollectLayoutSettings(d);
             return d;
         }
 
@@ -233,6 +234,7 @@ namespace PointPattern_Pro.UI
                 // Modelos y herramientas del taller
                 ApplyModelSettings(Get);
                 ApplyWorkshopSettings(Get);
+                ApplyLayoutSettings(Get);
 
                 _pendingPointUri = Get("PointLayer");
                 _pendingWindowUri = Get("WindowLayer");

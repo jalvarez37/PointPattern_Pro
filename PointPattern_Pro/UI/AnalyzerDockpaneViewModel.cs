@@ -30,6 +30,7 @@ namespace PointPattern_Pro.UI
         Marks = 4,
         Models = 5,
         Covariate = 6,
+        Simulation = 7,
     }
 
     /// <summary>Una capa, o un método de geometría envolvente para la ventana, en una lista desplegable.</summary>
@@ -128,6 +129,8 @@ namespace PointPattern_Pro.UI
         internal static void Show(AnalyzerTab tab)
         {
             if (FrameworkApplication.DockPaneManager.Find(DockPaneId) is not AnalyzerDockpaneViewModel pane) return;
+            // Un botón de la cinta vuelve a abrir su pestaña si estaba cerrada.
+            if (!pane.IsTabVisible(tab.ToString())) pane.SetTabVisible(tab.ToString(), true);
             pane.SelectedTab = (int)tab;
             pane.Activate();
         }

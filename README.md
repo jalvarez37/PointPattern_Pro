@@ -128,7 +128,7 @@ En la pestaña **Modelos**, «Interacción entre puntos» agrega a la tendencia 
   por su contraste. **Salidas**: PP_Modelo_Coeficientes (Gibbs), PP_Modelo_Cox, PP_Intensidad_Cox, PP_Funcion_L_Modelo
   y PP_Simulacion.
 
-**Simular con parámetros** (botón del ribbon, o «Simular un modelo con parámetros dados» en la pestaña Modelos): genera
+**Simular con parámetros** (botón del ribbon, o pestaña **Simulación**, «Un modelo con parámetros dados»): genera
 patrones aleatorios (CSR), regulares (Strauss, núcleo duro, Strauss con núcleo duro, Geyer con γ < 1) o agregados (Geyer
 con γ > 1, Thomas, Matérn, LGCP) con los parámetros que se escriban, sobre la capa de polígonos de la ventana o la
 extensión visible del mapa, como PP_Simulacion. Pide solo los parámetros del modelo elegido y puede copiar los del último
@@ -161,7 +161,7 @@ Lo que hace falta para seguir en ArcGIS Pro el taller de Manuel Gimond sobre los
   Clark-Evans frente a CSR (n fijo o de Poisson), un Poisson con λ proporcional a un ráster (n fijo, como `rpoint(n, f = Z)`,
   o de Poisson) o el último modelo ajustado. Histograma de los simulados con el observado; p bilateral del taller,
   min(N₊ + 1, n + 1 − N₊)/(n + 1), y unilaterales; la semilla queda en el informe, el registro y PP_Historial.
-- **Poisson con λ proporcional a un ráster**: nuevo modelo en «Simular con parámetros» (n fijo, n de Poisson o el ráster
+- **Poisson con λ proporcional a un ráster**: nuevo modelo en la pestaña Simulación (n fijo, n de Poisson o el ráster
   como λ, como `rpoispp(Z)`), y nueva hipótesis nula de las envolventes de la pestaña Interacción (G, F, J, K, L y g), con la
   media de las simulaciones como referencia.
 - **Gráfico de efecto** (pestaña Modelos, «Gráfico de efecto de una covariable»): λ̂(z) del Poisson ajustado con banda
@@ -176,6 +176,24 @@ Lo que hace falta para seguir en ArcGIS Pro el taller de Manuel Gimond sobre los
 Con los datos del taller (Starbucks en km, log de la población): las clases z ≤ 4, 4 < z ≤ 6, 6 < z ≤ 8 y z > 8 tienen
 0, 3, 86 y 82 puntos e intensidades 0; 0,00037; 0,0103 y 0,0889 por km² (χ² = 796, 3 gl); ANN(1) = 3,28 km y el test
 Monte Carlo con 599 simulaciones da p = 1/600 tanto bajo CSR como con λ proporcional a la población.
+
+## Diseño del panel
+
+- **Pestañas**: Vecino más cercano, Cuadrantes, Densidad kernel, Interacción, Marcas, Modelos, Covariable y **Simulación**.
+  La sección Datos (arriba) es fija. Cada pestaña se cierra con la × de su encabezado y se vuelve a abrir desde el botón
+  **«Pestañas ▾»** (casillas por pestaña) o con su botón de la cinta. Se reordenan arrastrando el encabezado (soltando
+  sobre la mitad izquierda o derecha de otra) o con el menú contextual del encabezado («Mover a la izquierda», «Mover a la
+  derecha», «Cerrar la pestaña»). «Pestañas ▾» también tiene «Expandir todos los grupos», «Colapsar todos los grupos» y
+  «Restablecer diseño».
+- **Simulación**: «Qué simular» = «Un modelo con parámetros dados» (CSR, Gibbs, Cox o Poisson con λ ∝ ráster) o «El
+  último modelo ajustado (pestaña Modelos)», con los patrones, la semilla y el botón «Simular». Los botones de la cinta
+  «Simular con parámetros» y «Simular modelo» abren esta pestaña con la opción correspondiente. La lista «Análisis» de
+  Modelos queda en «Ajustar un modelo» y «Comparar los modelos ajustados (AIC)».
+- **Grupos colapsables**: abiertos por defecto Datos, Curva ANN(k), Test Monte Carlo, Envolventes Monte Carlo y tests
+  globales (Interacción y Marcas), Covariables y tendencia, Diagnóstico y salidas, Modelo y parámetros, Área y Patrones y
+  semilla; cerrados por defecto los avanzados: Opciones avanzadas (densidad kernel: población y tamaño de celda),
+  Distancias (r máximo), Cuadratura (avanzado) y Opciones del estimador (ρ(z)).
+- El orden, las pestañas cerradas, el estado de cada grupo y la opción de Simulación se guardan con el proyecto.
 
 ## Validación
 

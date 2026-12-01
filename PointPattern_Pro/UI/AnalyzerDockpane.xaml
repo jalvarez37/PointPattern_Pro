@@ -37,7 +37,12 @@
 
         <!-- Datos de entrada -->
         <StackPanel Grid.Row="0">
-            <TextBlock Text="Datos" FontWeight="SemiBold" FontSize="14"/>
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Padding="8,1" Content="Pestañas ▾" Click="TabsMenu_Click"
+                        ToolTip="Mostrar u ocultar pestañas, restablecer el diseño, expandir o colapsar todos los grupos. Las pestañas se reordenan arrastrando su encabezado o con su menú contextual."/>
+                <TextBlock/>
+            </DockPanel>
+            <Expander Style="{DynamicResource Group}" Header="Datos" IsExpanded="{Binding Expanders[data]}" Margin="0,2,0,0"><StackPanel>
             <TextBlock Style="{StaticResource Label}" Text="Capa de puntos (sistema proyectado)"/>
             <DockPanel>
                 <Button DockPanel.Dock="Right" Margin="4,0,0,0" Padding="6,0" Content="↻"
@@ -58,11 +63,12 @@
             <CheckBox Margin="0,4,0,0" Content="Mostrar la ventana calculada en el mapa" IsChecked="{Binding ShowWindowOnMap}"
                       ToolTip="Crea PP_Ventana en la geodatabase del proyecto cuando la ventana se calcula a partir de los puntos. Se reemplaza al cambiar."/>
             <Button Style="{StaticResource RunButton}" Content="Validar datos" Command="{Binding ValidateCommand}"/>
+            </StackPanel></Expander>
         </StackPanel>
 
         <!-- Análisis -->
-        <TabControl Grid.Row="1" Margin="0,12,0,0" SelectedIndex="{Binding SelectedTab}">
-            <TabItem Header="Vecino más cercano">
+        <TabControl x:Name="Tabs" Grid.Row="1" Margin="0,8,0,0">
+            <TabItem Header="Vecino más cercano" Tag="NearestNeighbour">
                 <StackPanel Margin="6">
                     <TextBlock TextWrapping="Wrap"
                                Text="Intensidad λ con su error estándar, distancias al vecino más cercano e índice de Clark-Evans."/>
@@ -72,6 +78,7 @@
                               IsChecked="{Binding DrawNearestNeighbourLines}"
                               ToolTip="Crea PP_VecinoCercano en la geodatabase del proyecto: una línea por punto, coloreada por distancia. Reemplaza la de la corrida anterior."/>
 
+                    <Expander Style="{DynamicResource Group}" Header="Curva ANN(k)" IsExpanded="{Binding Expanders[nn_ann]}"><StackPanel>
                     <CheckBox Margin="0,10,0,0" FontWeight="SemiBold" Content="Curva ANN(k): vecinos de orden 1 a K" IsChecked="{Binding AnnCurveEnabled}"
                               ToolTip="Distancia media al k-ésimo vecino (nndist(X, k = 1:K) de spatstat) y la esperada bajo CSR."/>
                     <Grid Margin="18,2,0,0" IsEnabled="{Binding AnnCurveEnabled}">
@@ -87,7 +94,9 @@
                         <CheckBox Grid.Column="2" VerticalAlignment="Bottom" Content="Tabla PP_ANN_k" IsChecked="{Binding AnnSaveTable}"
                                   ToolTip="Tabla con k, ANN(k), la esperada bajo CSR y su razón, en la geodatabase del proyecto (reemplaza la anterior)."/>
                     </Grid>
+                    </StackPanel></Expander>
 
+                    <Expander Style="{DynamicResource Group}" Header="Test Monte Carlo" IsExpanded="{Binding Expanders[nn_mc]}"><StackPanel>
                     <CheckBox Margin="0,10,0,0" FontWeight="SemiBold" Content="Test Monte Carlo (ANN o Clark-Evans)" IsChecked="{Binding McEnabled}"
                               ToolTip="Compara el valor observado con su distribución bajo una hipótesis nula simulada (taller de Gimond)."/>
                     <StackPanel Margin="18,2,0,0" IsEnabled="{Binding McEnabled}">
@@ -119,6 +128,7 @@
                             </StackPanel>
                         </Grid>
                     </StackPanel>
+                    </StackPanel></Expander>
                     <StackPanel Orientation="Horizontal">
                         <Button Style="{StaticResource RunButton}" Content="Calcular" Command="{Binding NearestNeighbourCommand}"/>
                         <Button Style="{StaticResource RunButton}" Margin="8,10,0,0" Content="Cancelar" Command="{Binding CancelCommand}"
@@ -136,7 +146,7 @@
                             Visibility="{Binding HasMcPlot, Converter={StaticResource BoolToVis}}"/>
                 </StackPanel>
             </TabItem>
-            <TabItem Header="Cuadrantes">
+            <TabItem Header="Cuadrantes" Tag="Quadrats">
                 <StackPanel Margin="6">
                     <TextBlock TextWrapping="Wrap"
                                Text="Cuenta puntos en una grilla sobre la ventana, aplica el test χ² de Pearson frente a CSR y agrega los cuadrantes al mapa."/>
@@ -205,15 +215,12 @@
                             ToolTip="Crea PP_Cuadrantes (grillas) o PP_Teselas (teselas de una covariable) en la geodatabase del proyecto con las estadísticas por celda, coloreada por intensidad observada. Reemplaza la de la corrida anterior."/>
                 </StackPanel>
             </TabItem>
-            <TabItem Header="Densidad kernel">
+            <TabItem Header="Densidad kernel" Tag="Kernel">
                 <StackPanel Margin="6">
                     <TextBlock TextWrapping="Wrap"
                                Text="Estima la intensidad λ(u) y la agrega al mapa como ráster en la geodatabase del proyecto."/>
                     <TextBlock Style="{StaticResource Label}" Text="Tipo de kernel"/>
                     <ComboBox ItemsSource="{Binding Kernels}" SelectedItem="{Binding Kernel}" DisplayMemberPath="Name"/>
-                    <TextBlock Style="{StaticResource Label}" Text="Campo de población (opcional)"/>
-                    <ComboBox ItemsSource="{Binding PopulationFields}" SelectedItem="{Binding PopulationField}"
-                              ToolTip="Como en Kernel Density de ArcGIS: cada punto pesa según el valor del campo, y en la regla de Silverman n es la suma del campo."/>
                     <TextBlock Style="{StaticResource Label}" Text="Ancho de banda σ (desviación estándar del kernel)"/>
                     <ComboBox ItemsSource="{Binding BandwidthMethods}" SelectedItem="{Binding BandwidthMethodChoice}" DisplayMemberPath="Name"/>
                     <TextBox Margin="0,4,0,0" Text="{Binding Sigma, UpdateSourceTrigger=PropertyChanged}"
@@ -221,13 +228,18 @@
                              ToolTip="En unidades del mapa. Se rellena con el valor usado en la última corrida."/>
                     <TextBlock Style="{StaticResource Label}" Text="Corrección de borde"/>
                     <ComboBox ItemsSource="{Binding EdgeCorrections}" SelectedItem="{Binding EdgeCorrectionChoice}" DisplayMemberPath="Name"/>
+                    <Expander Style="{DynamicResource Group}" Header="Opciones avanzadas" IsExpanded="{Binding Expanders[ker_adv]}"><StackPanel>
+                    <TextBlock Style="{StaticResource Label}" Text="Campo de población (opcional)"/>
+                    <ComboBox ItemsSource="{Binding PopulationFields}" SelectedItem="{Binding PopulationField}"
+                              ToolTip="Como en Kernel Density de ArcGIS: cada punto pesa según el valor del campo, y en la regla de Silverman n es la suma del campo."/>
                     <TextBlock Style="{StaticResource Label}" Text="Tamaño de celda (vacío = automático)"/>
                     <TextBox Text="{Binding CellSize, UpdateSourceTrigger=PropertyChanged}"/>
+                    </StackPanel></Expander>
                     <Button Style="{StaticResource RunButton}" Content="Calcular y agregar al mapa" Command="{Binding KernelCommand}"
                             ToolTip="Crea PP_Densidad_&lt;kernel&gt; (PP_Densidad_Gaussiano, PP_Densidad_Cuartico, PP_Densidad_Disco…) en la geodatabase del proyecto. Reemplaza solo el ráster del mismo kernel, así puede comparar varios en el mapa."/>
                 </StackPanel>
             </TabItem>
-            <TabItem Header="Interacción">
+            <TabItem Header="Interacción" Tag="Interaction">
                 <StackPanel Margin="6">
                     <TextBlock TextWrapping="Wrap"
                                Text="Funciones resumen de segundo orden y de distancias, con envolventes Monte Carlo y tests globales para decidir entre CSR, agregación y regularidad."/>
@@ -239,6 +251,7 @@
                     <TextBlock Style="{StaticResource Label}" Text="Corrección de borde"/>
                     <ComboBox ItemsSource="{Binding InteractionCorrections}" SelectedItem="{Binding InteractionCorrection}" DisplayMemberPath="Name"
                               ToolTip="Isotrópica: pondera cada par por la fracción del círculo dentro de la ventana. Traslación: por el área común de la ventana y su copia trasladada (lenta en polígonos con muchos vértices). Kaplan-Meier y borde reducido: para G, F y J."/>
+                    <Expander Style="{DynamicResource Group}" Header="Distancias (r máximo)" IsExpanded="{Binding Expanders[int_r]}"><StackPanel>
                     <Grid Margin="0,6,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -256,7 +269,9 @@
                                      ToolTip="Semiancho del kernel de Epanechnikov: h = c / √λ. Valores mayores suavizan más g(r)."/>
                         </StackPanel>
                     </Grid>
+                    </StackPanel></Expander>
 
+                    <Expander Style="{DynamicResource Group}" Header="Envolventes Monte Carlo y tests globales" IsExpanded="{Binding Expanders[int_env]}"><StackPanel>
                     <CheckBox Margin="0,10,0,0" FontWeight="SemiBold" Content="Envolventes Monte Carlo" IsChecked="{Binding UseEnvelope}"/>
                     <StackPanel Margin="18,2,0,0" IsEnabled="{Binding UseEnvelope}">
                         <TextBlock Style="{StaticResource Label}" Text="Hipótesis nula"/>
@@ -293,6 +308,7 @@
                         <TextBlock Style="{StaticResource Label}" Text="Hipótesis alternativa de los tests"/>
                         <ComboBox ItemsSource="{Binding Alternatives}" SelectedItem="{Binding InteractionAlternative}" DisplayMemberPath="Name"/>
                     </StackPanel>
+                    </StackPanel></Expander>
 
                     <CheckBox Margin="0,10,0,0" Content="Guardar la tabla de la función y agregarla al mapa" IsChecked="{Binding SaveFunctionTable}"
                               ToolTip="Crea PP_Funcion_L (o K, g, G, F, J) en la geodatabase del proyecto con una fila por r. Reemplaza la de la corrida anterior de la misma función."/>
@@ -311,7 +327,7 @@
                             Visibility="{Binding HasPlot, Converter={StaticResource BoolToVis}}"/>
                 </StackPanel>
             </TabItem>
-            <TabItem Header="Marcas">
+            <TabItem Header="Marcas" Tag="Marks">
                 <StackPanel Margin="6">
                     <TextBlock TextWrapping="Wrap"
                                Text="Patrones con marcas categóricas (especies, tipos): asociación entre tipos, probabilidad de cada tipo en el espacio y segregación."/>
@@ -364,6 +380,7 @@
                             </StackPanel>
                         </Grid>
 
+                    <Expander Style="{DynamicResource Group}" Header="Envolventes Monte Carlo y tests globales" IsExpanded="{Binding Expanders[mark_env]}"><StackPanel>
                         <CheckBox Margin="0,10,0,0" FontWeight="SemiBold" Content="Envolventes Monte Carlo" IsChecked="{Binding MarkUseEnvelope}"/>
                         <StackPanel Margin="18,2,0,0" IsEnabled="{Binding MarkUseEnvelope}">
                             <TextBlock Style="{StaticResource Label}" Text="Hipótesis nula"/>
@@ -394,6 +411,7 @@
                             <TextBlock Style="{StaticResource Label}" Text="Hipótesis alternativa de los tests"/>
                             <ComboBox ItemsSource="{Binding MarkAlternatives}" SelectedItem="{Binding MarkAlternative}" DisplayMemberPath="Name"/>
                         </StackPanel>
+                    </StackPanel></Expander>
                         <CheckBox Margin="0,10,0,0" Content="Guardar la tabla de la función y agregarla al mapa" IsChecked="{Binding MarkSaveTable}"
                                   ToolTip="Crea PP_Funcion_Lcross (o Kcross, gcross, Gcross, pij, Ldot…) en la geodatabase del proyecto. Reemplaza la de la corrida anterior de la misma función."/>
                     </StackPanel>
@@ -448,10 +466,10 @@
                     </StackPanel>
                 </StackPanel>
             </TabItem>
-            <TabItem Header="Modelos">
+            <TabItem Header="Modelos" Tag="Models">
                 <StackPanel Margin="6">
                     <TextBlock TextWrapping="Wrap"
-                               Text="Modelos de Poisson (intensidad constante, función de covariables o distinta por tipo), de Gibbs (inhibición: Strauss, núcleo duro, Geyer) y de Cox (cúmulos: Thomas, Matérn, LGCP), con diagnóstico, comparación y simulación."/>
+                               Text="Modelos de Poisson (intensidad constante, función de covariables o distinta por tipo), de Gibbs (inhibición: Strauss, núcleo duro, Geyer) y de Cox (cúmulos: Thomas, Matérn, LGCP), con diagnóstico y comparación. Para simularlos, use la pestaña Simulación."/>
                     <TextBlock Style="{StaticResource Label}" Text="Análisis"/>
                     <ComboBox ItemsSource="{Binding ModelAnalyses}" SelectedItem="{Binding ModelAnalysisChoice}" DisplayMemberPath="Name"/>
 
@@ -514,7 +532,8 @@
                             </StackPanel>
                         </Grid>
 
-                        <StackPanel Visibility="{Binding IsInhomogeneousModel, Converter={StaticResource BoolToVis}}">
+                    <Expander Style="{DynamicResource Group}" Header="Covariables y tendencia" IsExpanded="{Binding Expanders[mod_cov]}" Visibility="{Binding IsInhomogeneousModel, Converter={StaticResource BoolToVis}}"><StackPanel>
+                        <StackPanel>
                             <DockPanel Margin="0,8,0,2">
                                 <Button DockPanel.Dock="Right" Padding="6,0" Content="↻" ToolTip="Actualizar la lista de capas" Command="{Binding RefreshCovariatesCommand}"/>
                                 <TextBlock Text="Covariables (capas del mapa activo)" VerticalAlignment="Center"/>
@@ -546,12 +565,15 @@
                             <ComboBox ItemsSource="{Binding ModelTrends}" SelectedItem="{Binding ModelTrend}" DisplayMemberPath="Name"
                                       ToolTip="Describe la variación de la intensidad que no explican las covariables. Útil sin covariables o como control."/>
                         </StackPanel>
+                    </StackPanel></Expander>
 
+                    <Expander Style="{DynamicResource Group}" Header="Cuadratura (avanzado)" IsExpanded="{Binding Expanders[mod_quad]}"><StackPanel>
                         <TextBlock Style="{StaticResource Label}" Text="Grilla de ficticios de la cuadratura (vacío = automática)"/>
                         <TextBox Text="{Binding ModelDummyGrid, UpdateSourceTrigger=PropertyChanged}"
                                  ToolTip="nd: se usan nd × nd ficticios. Automática como spatstat: el mayor entre 32 y 10·⌈2√n/10⌉. Más fina = integral más exacta y ajuste más lento."/>
+                    </StackPanel></Expander>
 
-                        <TextBlock Style="{StaticResource Label}" FontWeight="SemiBold" Text="Diagnóstico y salidas"/>
+                    <Expander Style="{DynamicResource Group}" Header="Diagnóstico y salidas" IsExpanded="{Binding Expanders[mod_diag]}"><StackPanel>
                         <CheckBox Content="Comparar con el modelo sin cada término" IsChecked="{Binding ModelDropOne}" IsEnabled="{Binding IsPoissonStructure}"
                                   ToolTip="Razón de verosimilitudes y ΔAIC al quitar cada covariable, la tendencia o el tipo."/>
                         <CheckBox Margin="0,4,0,0" Content="Ráster de intensidad ajustada (PP_Intensidad_Poisson)" IsChecked="{Binding ModelIntensityRaster}"/>
@@ -617,6 +639,7 @@
                             <CheckBox Margin="0,4,0,0" Content="Tests globales DCLF y MAD" IsChecked="{Binding ModelGlobalTests}"/>
                         </StackPanel>
                         <CheckBox Margin="0,6,0,0" Content="Guardar la tabla de coeficientes (PP_Modelo_Coeficientes)" IsChecked="{Binding ModelSaveTable}"/>
+                    </StackPanel></Expander>
                     </StackPanel>
 
                     <!-- Comparación -->
@@ -626,8 +649,87 @@
                         <Button Style="{StaticResource RunButton}" Margin="0,6,0,0" Content="Vaciar la lista de modelos" Command="{Binding ClearModelsCommand}"/>
                     </StackPanel>
 
+                    <StackPanel Orientation="Horizontal">
+                        <Button Style="{StaticResource RunButton}" Content="{Binding ModelCommandText}" Command="{Binding ModelCommand}"/>
+                        <Button Style="{StaticResource RunButton}" Margin="8,10,0,0" Content="Cancelar" Command="{Binding CancelCommand}"
+                                Visibility="{Binding IsRunning, Converter={StaticResource BoolToVis}}"/>
+                    </StackPanel>
+
+                    <StackPanel Visibility="{Binding IsModelFit, Converter={StaticResource BoolToVis}}">
+                        <Border Margin="0,12,0,0" BorderThickness="1" BorderBrush="#40808080"
+                                Visibility="{Binding HasModelPlot, Converter={StaticResource BoolToVis}}">
+                            <local:FunctionPlot Data="{Binding ModelPlot}" Height="280" Foreground="{DynamicResource Esri_TextStyleDefaultBrush}"/>
+                        </Border>
+                        <Button Style="{StaticResource RunButton}" Margin="0,4,0,0" Content="Guardar gráfico como imagen…" Command="{Binding SaveModelPlotCommand}"
+                                Visibility="{Binding HasModelPlot, Converter={StaticResource BoolToVis}}"/>
+                        <Border Margin="0,12,0,0" BorderThickness="1" BorderBrush="#40808080"
+                                Visibility="{Binding HasEffectPlot, Converter={StaticResource BoolToVis}}">
+                            <local:FunctionPlot Data="{Binding EffectPlot}" Height="260" Foreground="{DynamicResource Esri_TextStyleDefaultBrush}"/>
+                        </Border>
+                        <Button Style="{StaticResource RunButton}" Margin="0,4,0,0" Content="Guardar gráfico de efecto como imagen…" Command="{Binding SaveEffectPlotCommand}"
+                                Visibility="{Binding HasEffectPlot, Converter={StaticResource BoolToVis}}"/>
+                    </StackPanel>
+                </StackPanel>
+            </TabItem>
+            <TabItem Header="Covariable" Tag="Covariate">
+                <StackPanel Margin="6">
+                    <TextBlock TextWrapping="Wrap"
+                               Text="Intensidad en función de una covariable, ρ(z), estimada sin modelo (rhohat de spatstat): ¿dónde hay más puntos según el valor de un ráster o la distancia a una capa?"/>
+                    <DockPanel Margin="0,8,0,2">
+                        <Button DockPanel.Dock="Right" Padding="6,0" Content="↻" ToolTip="Actualizar la lista de capas" Command="{Binding RefreshCovariatesCommand}"/>
+                        <TextBlock Text="Covariable (capa del mapa activo)" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <ComboBox ItemsSource="{Binding ModelCovariates}" SelectedItem="{Binding RhoCovariate}" DisplayMemberPath="Label"
+                              ToolTip="Rásteres: su valor en cada lugar. Capas de puntos, líneas o polígonos: la distancia a ellas."/>
+                    <StackPanel Visibility="{Binding RhoIsRaster, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Style="{StaticResource Label}" Text="Transformación"/>
+                        <ComboBox ItemsSource="{Binding CovTransforms}" SelectedItem="{Binding RhoTransform}" DisplayMemberPath="Name"
+                                  ToolTip="El taller usa log(población)."/>
+                    </StackPanel>
+                    <TextBlock Style="{StaticResource Label}" Text="Método"/>
+                    <ComboBox ItemsSource="{Binding RhoMethods}" SelectedItem="{Binding RhoMethod}" DisplayMemberPath="Name"
+                              ToolTip="Ratio: cociente de densidades kernel de z en los puntos y en la ventana. Reweight y transform reducen el sesgo en los extremos de z."/>
+                    <Expander Style="{DynamicResource Group}" Header="Opciones del estimador" IsExpanded="{Binding Expanders[cov_opts]}"><StackPanel>
+                    <Grid Margin="0,6,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="Factor del ancho de banda"/>
+                            <TextBox Text="{Binding RhoAdjust, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="Multiplica el ancho de banda por defecto (bw.nrd0 de R). Mayor que 1 suaviza más."/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Nivel de confianza"/>
+                            <TextBox Text="{Binding RhoConfidence, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+                    </Grid>
+                    </StackPanel></Expander>
+                    <CheckBox Margin="0,6,0,0" Content="Ráster ρ̂(Z(u)) en el mapa (PP_Rho)" IsChecked="{Binding RhoRaster}"
+                              ToolTip="La intensidad que predice ρ̂ en cada lugar según el valor de la covariable (predict.rhohat). Se reemplaza en cada corrida."/>
+                    <StackPanel Orientation="Horizontal">
+                        <Button Style="{StaticResource RunButton}" Content="Calcular ρ(z)" Command="{Binding RhoCommand}"/>
+                        <Button Style="{StaticResource RunButton}" Margin="8,10,0,0" Content="Cancelar" Command="{Binding CancelCommand}"
+                                Visibility="{Binding IsRunning, Converter={StaticResource BoolToVis}}"/>
+                    </StackPanel>
+                    <Border Margin="0,12,0,0" BorderThickness="1" BorderBrush="#40808080" Visibility="{Binding HasRhoPlot, Converter={StaticResource BoolToVis}}">
+                        <local:FunctionPlot Data="{Binding RhoPlot}" Height="280" Foreground="{DynamicResource Esri_TextStyleDefaultBrush}"/>
+                    </Border>
+                    <Button Style="{StaticResource RunButton}" Margin="0,4,0,0" Content="Guardar gráfico como imagen…" Command="{Binding SaveRhoPlotCommand}"
+                            Visibility="{Binding HasRhoPlot, Converter={StaticResource BoolToVis}}"/>
+                </StackPanel>
+            </TabItem>
+            <TabItem Header="Simulación" Tag="Simulation">
+                <StackPanel Margin="6">
+                    <TextBlock TextWrapping="Wrap"
+                               Text="Genera patrones simulados y los agrega al mapa como PP_Simulacion: un modelo con los parámetros que escriba (aleatorio, regular, agregado o con λ proporcional a un ráster) o el último modelo ajustado en la pestaña Modelos."/>
+                    <TextBlock Style="{StaticResource Label}" Text="Qué simular"/>
+                    <ComboBox ItemsSource="{Binding SimulationKinds}" SelectedItem="{Binding SimulationKindChoice}" DisplayMemberPath="Name"/>
                     <!-- Simulación con parámetros -->
-                    <StackPanel Visibility="{Binding IsModelSimulateParametric, Converter={StaticResource BoolToVis}}">
+                    <StackPanel Visibility="{Binding IsSimParametric, Converter={StaticResource BoolToVis}}">
+                    <Expander Style="{DynamicResource Group}" Header="Modelo y parámetros" IsExpanded="{Binding Expanders[sim_params]}"><StackPanel>
                         <TextBlock Style="{StaticResource Label}" Text="Modelo"/>
                         <ComboBox ItemsSource="{Binding ParametricModels}" SelectedItem="{Binding ParametricModelChoice}" DisplayMemberPath="Name"/>
                         <TextBlock Margin="0,2,0,0" Text="{Binding SimModelHelp}" TextWrapping="Wrap" FontSize="11"/>
@@ -678,15 +780,17 @@
                             <TextBlock Text="σ²: varianza de log Λ"/>
                             <TextBox Text="{Binding SimSigma2, UpdateSourceTrigger=PropertyChanged}"/>
                         </StackPanel>
-                        <TextBlock Style="{StaticResource Label}" Text="Área"/>
+                    </StackPanel></Expander>
+                    <Expander Style="{DynamicResource Group}" Header="Área" IsExpanded="{Binding Expanders[sim_area]}"><StackPanel>
                         <RadioButton Content="Extensión visible del mapa" IsChecked="{Binding SimUseMapExtent}"/>
                         <RadioButton Content="Capa de polígonos de la ventana (pestaña Datos)" IsChecked="{Binding SimUseWindowLayer}"/>
+                    </StackPanel></Expander>
                     </StackPanel>
 
                     <!-- Simulación -->
-                    <StackPanel Visibility="{Binding IsAnyModelSimulation, Converter={StaticResource BoolToVis}}">
+                    <Expander Style="{DynamicResource Group}" Header="Patrones y semilla" IsExpanded="{Binding Expanders[sim_runs]}"><StackPanel>
                         <TextBlock Margin="0,6,0,0" Text="{Binding LastModelText}" TextWrapping="Wrap" FontSize="11"
-                                   Visibility="{Binding IsModelSimulate, Converter={StaticResource BoolToVis}}"/>
+                                   Visibility="{Binding IsSimFitted, Converter={StaticResource BoolToVis}}"/>
                         <Grid Margin="0,6,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
@@ -704,76 +808,12 @@
                         </Grid>
                         <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" FontSize="11"
                                    Text="Crea PP_Simulacion en la geodatabase del proyecto (reemplaza la anterior), con el número de simulación y el tipo."/>
-                    </StackPanel>
-
+                    </StackPanel></Expander>
                     <StackPanel Orientation="Horizontal">
-                        <Button Style="{StaticResource RunButton}" Content="{Binding ModelCommandText}" Command="{Binding ModelCommand}"/>
+                        <Button Style="{StaticResource RunButton}" Content="Simular" Command="{Binding SimulateCommand}"/>
                         <Button Style="{StaticResource RunButton}" Margin="8,10,0,0" Content="Cancelar" Command="{Binding CancelCommand}"
                                 Visibility="{Binding IsRunning, Converter={StaticResource BoolToVis}}"/>
                     </StackPanel>
-
-                    <StackPanel Visibility="{Binding IsModelFit, Converter={StaticResource BoolToVis}}">
-                        <Border Margin="0,12,0,0" BorderThickness="1" BorderBrush="#40808080"
-                                Visibility="{Binding HasModelPlot, Converter={StaticResource BoolToVis}}">
-                            <local:FunctionPlot Data="{Binding ModelPlot}" Height="280" Foreground="{DynamicResource Esri_TextStyleDefaultBrush}"/>
-                        </Border>
-                        <Button Style="{StaticResource RunButton}" Margin="0,4,0,0" Content="Guardar gráfico como imagen…" Command="{Binding SaveModelPlotCommand}"
-                                Visibility="{Binding HasModelPlot, Converter={StaticResource BoolToVis}}"/>
-                        <Border Margin="0,12,0,0" BorderThickness="1" BorderBrush="#40808080"
-                                Visibility="{Binding HasEffectPlot, Converter={StaticResource BoolToVis}}">
-                            <local:FunctionPlot Data="{Binding EffectPlot}" Height="260" Foreground="{DynamicResource Esri_TextStyleDefaultBrush}"/>
-                        </Border>
-                        <Button Style="{StaticResource RunButton}" Margin="0,4,0,0" Content="Guardar gráfico de efecto como imagen…" Command="{Binding SaveEffectPlotCommand}"
-                                Visibility="{Binding HasEffectPlot, Converter={StaticResource BoolToVis}}"/>
-                    </StackPanel>
-                </StackPanel>
-            </TabItem>
-            <TabItem Header="Covariable">
-                <StackPanel Margin="6">
-                    <TextBlock TextWrapping="Wrap"
-                               Text="Intensidad en función de una covariable, ρ(z), estimada sin modelo (rhohat de spatstat): ¿dónde hay más puntos según el valor de un ráster o la distancia a una capa?"/>
-                    <DockPanel Margin="0,8,0,2">
-                        <Button DockPanel.Dock="Right" Padding="6,0" Content="↻" ToolTip="Actualizar la lista de capas" Command="{Binding RefreshCovariatesCommand}"/>
-                        <TextBlock Text="Covariable (capa del mapa activo)" VerticalAlignment="Center"/>
-                    </DockPanel>
-                    <ComboBox ItemsSource="{Binding ModelCovariates}" SelectedItem="{Binding RhoCovariate}" DisplayMemberPath="Label"
-                              ToolTip="Rásteres: su valor en cada lugar. Capas de puntos, líneas o polígonos: la distancia a ellas."/>
-                    <StackPanel Visibility="{Binding RhoIsRaster, Converter={StaticResource BoolToVis}}">
-                        <TextBlock Style="{StaticResource Label}" Text="Transformación"/>
-                        <ComboBox ItemsSource="{Binding CovTransforms}" SelectedItem="{Binding RhoTransform}" DisplayMemberPath="Name"
-                                  ToolTip="El taller usa log(población)."/>
-                    </StackPanel>
-                    <TextBlock Style="{StaticResource Label}" Text="Método"/>
-                    <ComboBox ItemsSource="{Binding RhoMethods}" SelectedItem="{Binding RhoMethod}" DisplayMemberPath="Name"
-                              ToolTip="Ratio: cociente de densidades kernel de z en los puntos y en la ventana. Reweight y transform reducen el sesgo en los extremos de z."/>
-                    <Grid Margin="0,6,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="12"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0">
-                            <TextBlock Text="Factor del ancho de banda"/>
-                            <TextBox Text="{Binding RhoAdjust, UpdateSourceTrigger=PropertyChanged}"
-                                     ToolTip="Multiplica el ancho de banda por defecto (bw.nrd0 de R). Mayor que 1 suaviza más."/>
-                        </StackPanel>
-                        <StackPanel Grid.Column="2">
-                            <TextBlock Text="Nivel de confianza"/>
-                            <TextBox Text="{Binding RhoConfidence, UpdateSourceTrigger=PropertyChanged}"/>
-                        </StackPanel>
-                    </Grid>
-                    <CheckBox Margin="0,6,0,0" Content="Ráster ρ̂(Z(u)) en el mapa (PP_Rho)" IsChecked="{Binding RhoRaster}"
-                              ToolTip="La intensidad que predice ρ̂ en cada lugar según el valor de la covariable (predict.rhohat). Se reemplaza en cada corrida."/>
-                    <StackPanel Orientation="Horizontal">
-                        <Button Style="{StaticResource RunButton}" Content="Calcular ρ(z)" Command="{Binding RhoCommand}"/>
-                        <Button Style="{StaticResource RunButton}" Margin="8,10,0,0" Content="Cancelar" Command="{Binding CancelCommand}"
-                                Visibility="{Binding IsRunning, Converter={StaticResource BoolToVis}}"/>
-                    </StackPanel>
-                    <Border Margin="0,12,0,0" BorderThickness="1" BorderBrush="#40808080" Visibility="{Binding HasRhoPlot, Converter={StaticResource BoolToVis}}">
-                        <local:FunctionPlot Data="{Binding RhoPlot}" Height="280" Foreground="{DynamicResource Esri_TextStyleDefaultBrush}"/>
-                    </Border>
-                    <Button Style="{StaticResource RunButton}" Margin="0,4,0,0" Content="Guardar gráfico como imagen…" Command="{Binding SaveRhoPlotCommand}"
-                            Visibility="{Binding HasRhoPlot, Converter={StaticResource BoolToVis}}"/>
                 </StackPanel>
             </TabItem>
         </TabControl>

@@ -111,8 +111,7 @@ namespace PointPattern_Pro.UI
         {
             new Choice<ModelAnalysis>(ModelAnalysis.Fit, "Ajustar un modelo"),
             new Choice<ModelAnalysis>(ModelAnalysis.Compare, "Comparar los modelos ajustados (AIC)"),
-            new Choice<ModelAnalysis>(ModelAnalysis.Simulate, "Simular el último modelo ajustado"),
-            new Choice<ModelAnalysis>(ModelAnalysis.SimulateParametric, "Simular un modelo con parámetros dados"),
+            // Las simulaciones están en la pestaña Simulación.
         };
 
         public IReadOnlyList<Choice<ModelKind>> ModelKinds { get; } = new[]
@@ -483,13 +482,14 @@ namespace PointPattern_Pro.UI
 
         #region Ejecución
 
-        private async Task RunModelsAsync()
+        /// <param name="forced">Análisis pedido desde otra pestaña (Simulación); null = el elegido en Modelos.</param>
+        private async Task RunModelsAsync(ModelAnalysis? forced = null)
         {
             if (IsRunning) return;
             IsRunning = true;
             _cancel = new CancellationTokenSource();
             var token = _cancel.Token;
-            var analysis = ModelAnalysisChoice.Value;
+            var analysis = forced ?? ModelAnalysisChoice.Value;
             // Un ajuste nuevo reemplaza los gráficos del anterior: los que no se pidan esta vez no deben quedar a la vista.
             if (analysis == ModelAnalysis.Fit) ClearModelPlots();
             string history = analysis switch
@@ -1095,25 +1095,25 @@ namespace PointPattern_Pro.UI
 
     internal class ModelSimulateParametricButton : ShowAnalyzerButtonBase
     {
-        protected override AnalyzerTab Tab => AnalyzerTab.Models;
+        protected override AnalyzerTab Tab => AnalyzerTab.Simulation;
 
         protected override void OnClick()
         {
             base.OnClick();
             if (AnalyzerDockpaneViewModel.Current is AnalyzerDockpaneViewModel pane)
-                pane.ModelAnalysisChoice = pane.ModelAnalyses[3];
+                pane.SimulationKindChoice = pane.SimulationKinds[0];
         }
     }
 
     internal class ModelSimulateButton : ShowAnalyzerButtonBase
     {
-        protected override AnalyzerTab Tab => AnalyzerTab.Models;
+        protected override AnalyzerTab Tab => AnalyzerTab.Simulation;
 
         protected override void OnClick()
         {
             base.OnClick();
             if (AnalyzerDockpaneViewModel.Current is AnalyzerDockpaneViewModel pane)
-                pane.ModelAnalysisChoice = pane.ModelAnalyses[2];
+                pane.SimulationKindChoice = pane.SimulationKinds[1];
         }
     }
 }
