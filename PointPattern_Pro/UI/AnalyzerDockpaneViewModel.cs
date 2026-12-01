@@ -528,6 +528,8 @@ namespace PointPattern_Pro.UI
             IsRunning = true;
             _cancel = new CancellationTokenSource();
             var token = _cancel.Token;
+            // La curva ANN(k) y el histograma son opcionales: se borran antes de cada corrida y solo vuelven si se piden.
+            ClearNearestNeighbourPlots();
             try
             {
                 string nnPath = null; ActionLog.Info(HistoryNearestNeighbour + ": inicio", DescribeParameters(HistoryNearestNeighbour));

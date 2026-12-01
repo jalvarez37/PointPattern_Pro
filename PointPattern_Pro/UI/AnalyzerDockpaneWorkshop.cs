@@ -530,6 +530,20 @@ namespace PointPattern_Pro.UI
             return (sb.ToString(), outputs);
         }
 
+        /// <summary>Quita la curva ANN(k) y el histograma del test Monte Carlo de una corrida anterior.</summary>
+        private void ClearNearestNeighbourPlots()
+        {
+            AnnPlot = null;
+            McPlot = null;
+        }
+
+        /// <summary>Quita el gráfico del modelo (envolvente, perfil, variable al acecho) y el de efecto de un ajuste anterior.</summary>
+        private void ClearModelPlots()
+        {
+            ModelPlot = null;
+            EffectPlot = null;
+        }
+
         private static PlotData BuildHistogram(MonteCarloTestResult r, string unit)
         {
             var v = r.Simulated.Where(double.IsFinite).ToArray();
@@ -624,6 +638,7 @@ namespace PointPattern_Pro.UI
             IsRunning = true;
             _cancel = new CancellationTokenSource();
             var token = _cancel.Token;
+            RhoPlot = null;
             try
             {
                 ActionLog.Info(HistoryRho + ": inicio", DescribeParameters(HistoryRho));

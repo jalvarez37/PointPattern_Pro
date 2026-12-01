@@ -490,6 +490,8 @@ namespace PointPattern_Pro.UI
             _cancel = new CancellationTokenSource();
             var token = _cancel.Token;
             var analysis = ModelAnalysisChoice.Value;
+            // Un ajuste nuevo reemplaza los gráficos del anterior: los que no se pidan esta vez no deben quedar a la vista.
+            if (analysis == ModelAnalysis.Fit) ClearModelPlots();
             string history = analysis switch
             {
                 ModelAnalysis.Compare => HistoryModelCompare,

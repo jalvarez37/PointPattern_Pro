@@ -398,6 +398,7 @@ namespace PointPattern_Pro.UI
 
         private async Task RunCrossAsync(CancellationToken token)
         {
+            MarkPlot = null;
             var kind = MarkFunction.Value;
             var correction = MarkCorrection?.Value ?? CrossFunctions.AvailableCorrections(kind)[0];
             double? rmax = string.IsNullOrWhiteSpace(MarkRMax) ? null : ParseDouble(MarkRMax, "r máximo");

@@ -228,6 +228,7 @@ namespace PointPattern_Pro.UI
             IsRunning = true;
             _cancel = new CancellationTokenSource();
             var token = _cancel.Token;
+            Plot = null;
             try
             {
                 var kind = InteractionFunction.Value;
