@@ -22,6 +22,11 @@ public enum KernelType
     Cosine,
     /// <summary>Exponencial (Laplace isotrópico), k(r) = e^(−r/b)/(2πb²), con b = σ/√3; soporte no acotado.</summary>
     Exponential,
+    /// <summary>
+    /// Disco (uniforme en un círculo), k(r) = 1/(πR²) para r &lt; R. Como en spatstat (kernel = "disc"), σ es la
+    /// desviación estándar de cada coordenada, así que el radio es R = 2σ.
+    /// </summary>
+    Disc,
 }
 
 /// <summary>
@@ -47,6 +52,7 @@ public static class KernelProfile
         KernelType.Linear => sigma * Math.Sqrt(20.0 / 3.0),
         KernelType.Cosine => sigma / Math.Sqrt(CosI3 / (2 * CosI1)),
         KernelType.Exponential => sigma / Math.Sqrt(3),
+        KernelType.Disc => 2 * sigma,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 
@@ -79,6 +85,8 @@ public static class KernelProfile
                 return 2 / (Math.PI * h2) * (1 - t2);
             case KernelType.Linear:
                 return 3 / (Math.PI * h2) * (1 - Math.Sqrt(t2));
+            case KernelType.Disc:
+                return 1 / (Math.PI * h2);
             default: // coseno
                 return Math.Cos(Math.PI / 2 * Math.Sqrt(t2)) / (2 * Math.PI * CosI1 * h2);
         }
@@ -106,6 +114,8 @@ public static class KernelProfile
                 return 2 * t2 - t2 * t2;
             case KernelType.Linear:
                 return 3 * t2 - 2 * t2 * t;
+            case KernelType.Disc:
+                return t2;
             default: // coseno: ∫₀ᵗ u·cos(au) du / I1, a = π/2
                 double a = Math.PI / 2;
                 return (t * Math.Sin(a * t) / a + (Math.Cos(a * t) - 1) / (a * a)) / CosI1;
@@ -121,6 +131,7 @@ public static class KernelProfile
         KernelType.Linear => "lineal (triangular)",
         KernelType.Cosine => "coseno",
         KernelType.Exponential => "exponencial",
+        KernelType.Disc => "disco (uniforme, radio 2σ)",
         _ => type.ToString(),
     };
 }
@@ -370,7 +381,26 @@ public static class KernelDensity
             if (c <= 0) return 1;
             return RadialMass(o, d / c);
         }
-        double integral = Adaptive(F, 0, Math.Abs(delta), 1e-13, 40);
+        // Con soporte acotado, el integrando cambia de forma donde la arista corta el círculo del soporte
+        // (r(φ) = h); el disco además tiene ahí un quiebre en la derivada. Se integra por tramos entre esos ángulos.
+        var cuts = new List<double> { 0, Math.Abs(delta) };
+        if (KernelProfile.IsBounded(o.Kernel))
+        {
+            double h = KernelProfile.Scale(o.Kernel, o.Sigma);
+            if (d < h)
+            {
+                double bstar = Math.Acos(d / h);
+                foreach (double beta in new[] { bstar, -bstar })
+                {
+                    double phi = sgn * (beta - beta0);
+                    if (phi > 0 && phi < Math.Abs(delta)) cuts.Add(phi);
+                }
+            }
+        }
+        cuts.Sort();
+        double integral = 0;
+        for (int k = 0; k + 1 < cuts.Count; k++)
+            if (cuts[k + 1] > cuts[k]) integral += Adaptive(F, cuts[k], cuts[k + 1], 1e-13, 40);
         return sgn * integral / (2 * Math.PI);
     }
 

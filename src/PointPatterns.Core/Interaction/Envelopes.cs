@@ -251,6 +251,25 @@ public static class Envelopes
         return FromSimulations(observed.R, observed[correction], observed.Theo, sims, options);
     }
 
+    /// <summary>
+    /// Envolvente de una función resumen (homogénea) bajo una hipótesis nula cualquiera que se simula: un Poisson
+    /// inhomogéneo con λ proporcional a un ráster, un modelo ajustado, etc. Sin teórica exacta, la referencia es la
+    /// media de las simulaciones (use.theory = FALSE de spatstat); la global simula el doble y usa la segunda mitad para
+    /// estimar esa media.
+    /// </summary>
+    public static EnvelopeResult Simulated(SummaryFunction observed, EdgeCorrectionKind correction, SummaryFunctionOptions functionOptions,
+                                           EnvelopeOptions options, Func<Random, PointPattern> simulate,
+                                           CancellationToken cancel = default, IProgress<int>? progress = null)
+    {
+        var fo = functionOptions with { R = observed.R, RMax = null, Corrections = new[] { correction } };
+        int total = options.Type == EnvelopeType.Global ? 2 * options.Simulations : options.Simulations;
+        var all = Simulate(simulate, y => Statistic(observed.Kind, y, fo, correction), options with { Simulations = total }, cancel, progress);
+        var sims = all.Take(options.Simulations).ToArray();
+        var meanSims = all.Skip(options.Simulations).ToArray();
+        return FromSimulations(observed.R, observed[correction], observed.Theo, sims, options, useTheory: false,
+                               meanSims.Length > 0 ? meanSims : null);
+    }
+
     /// <summary>Valores de la función en un patrón simulado; NaN si el patrón tiene muy pocos puntos.</summary>
     private static double[] Statistic(FunctionKind kind, PointPattern y, SummaryFunctionOptions fo, EdgeCorrectionKind correction)
     {

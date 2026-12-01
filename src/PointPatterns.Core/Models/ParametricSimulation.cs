@@ -18,6 +18,8 @@ public enum ParametricModel
     Thomas,
     Matern,
     Lgcp,
+    /// <summary>Poisson inhomogéneo con λ proporcional a un ráster (rpoint(n, f = Z) o rpoispp(Z) de spatstat).</summary>
+    RasterPoisson,
 }
 
 /// <summary>Parámetros de un modelo para simular (solo se usan los que corresponden al modelo).</summary>
@@ -37,6 +39,12 @@ public sealed record ParametricSpec
     public double Sigma2 { get; init; }
     /// <summary>Pasos de Metropolis-Hastings (Gibbs); null = automático.</summary>
     public int? Steps { get; init; }
+    /// <summary>Ráster de la intensidad (solo <see cref="ParametricModel.RasterPoisson"/>).</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public RasterCovariate? Raster { get; init; }
+    /// <summary>Número de puntos: fijo, de Poisson con media <see cref="Count"/>, o λ = ráster.</summary>
+    public RasterCountMode CountMode { get; init; } = RasterCountMode.Fixed;
+    /// <summary>n (fijo) o su media (Poisson con λ proporcional al ráster).</summary>
+    public double Count { get; init; }
 }
 
 /// <summary>Poisson homogéneo (CSR) de intensidad λ en una ventana.</summary>
@@ -101,6 +109,8 @@ public static class ParametricSimulation
                 return ClusterModel.FromParameters(window, ClusterKind.Thomas, p.Kappa, p.Mu, p.Scale);
             case ParametricModel.Matern:
                 return ClusterModel.FromParameters(window, ClusterKind.MaternCluster, p.Kappa, p.Mu, p.Scale);
+            case ParametricModel.RasterPoisson:
+                return new RasterIntensity(p.Raster ?? throw new ArgumentException("Elija el ráster de la intensidad."), window, p.CountMode, p.Count);
             default:
                 return ClusterModel.FromLgcpParameters(window, p.Intensity, p.Sigma2, p.Scale);
         }
@@ -122,6 +132,9 @@ public static class ParametricSimulation
     public static double ExpectedCount(Window window, ParametricSpec p) => p.Model switch
     {
         ParametricModel.Thomas or ParametricModel.Matern => p.Kappa * p.Mu * window.Area,
+        ParametricModel.RasterPoisson => p.CountMode == RasterCountMode.RasterIsIntensity && p.Raster != null
+            ? new RasterIntensity(p.Raster, window, RasterCountMode.RasterIsIntensity).Integral
+            : p.Count,
         _ => p.Intensity * window.Area,
     };
 
@@ -139,6 +152,12 @@ public static class ParametricSimulation
             ParametricModel.Geyer => $"Gibbs de Geyer: β = {N(p.Intensity)} por {unit}², γ = {N(p.Gamma)}, r = {N(p.R)} {unit}, saturación = {N(p.Saturation)}",
             ParametricModel.Thomas => $"Cox de Thomas: κ = {N(p.Kappa)} padres por {unit}², μ = {N(p.Mu)} hijos por padre, σ = {N(p.Scale)} {unit}",
             ParametricModel.Matern => $"Cox de Matérn: κ = {N(p.Kappa)} padres por {unit}², μ = {N(p.Mu)} hijos por padre, R = {N(p.Scale)} {unit}",
+            ParametricModel.RasterPoisson => $"Poisson inhomogéneo con λ proporcional al ráster «{p.Raster?.Name}»: " + p.CountMode switch
+            {
+                RasterCountMode.Fixed => $"n = {N(p.Count)} puntos fijos (como rpoint(n, f = Z))",
+                RasterCountMode.PoissonMean => $"n de Poisson con media {N(p.Count)}",
+                _ => "λ(u) = valor del ráster por " + unit + "² (como rpoispp(Z))",
+            },
             _ => $"Cox log-gaussiano: λ = {N(p.Intensity)} por {unit}², σ² = {N(p.Sigma2)}, α = {N(p.Scale)} {unit}",
         };
     }
@@ -147,6 +166,7 @@ public static class ParametricSimulation
     public static string Character(ParametricSpec p) => p.Model switch
     {
         ParametricModel.Poisson => "aleatorio (CSR): los puntos son independientes",
+        ParametricModel.RasterPoisson => "inhomogéneo: puntos independientes, más densos donde el ráster es alto (sin interacción entre ellos)",
         ParametricModel.Geyer when p.Gamma > 1 => "agregado: cada punto atrae a sus vecinos hasta r",
         ParametricModel.Geyer when p.Gamma < 1 => "regular: cada punto repele a sus vecinos hasta r",
         ParametricModel.Strauss or ParametricModel.HardCore or ParametricModel.StraussHardCore or ParametricModel.Geyer => "regular: los puntos se repelen",

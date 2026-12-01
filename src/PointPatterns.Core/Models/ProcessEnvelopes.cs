@@ -51,4 +51,21 @@ public static class ProcessEnvelopes
         return Envelopes.FromSimulations(observed.R, observed[corr], observed.Theo, sims, options, useTheory: false,
                                          meanSims.Length > 0 ? meanSims : null);
     }
+
+    /// <summary>
+    /// Envolvente de G, F (o cualquier función homogénea) bajo el modelo ajustado: se simula el modelo (Poisson, Gibbs o
+    /// Cox) y se compara la función del patrón observado con la de los simulados, con la corrección preferida de la
+    /// función (Kaplan-Meier para G y F), como envelope(fit, Gest) de spatstat. La referencia es la media de las
+    /// simulaciones.
+    /// </summary>
+    public static (SummaryFunction Observed, EnvelopeResult Envelope) Function(IPointProcessModel model, PointPattern x, FunctionKind kind,
+                                                                              SummaryFunctionOptions functionOptions, EnvelopeOptions options,
+                                                                              CancellationToken cancel = default, IProgress<int>? progress = null)
+    {
+        var observed = SummaryFunctions.Compute(kind, x, functionOptions);
+        var corr = observed.Preferred;
+        var env = Envelopes.Simulated(observed, corr, functionOptions, options,
+                                      rng => new PointPattern(model.Simulate(rng).Points, model.Window), cancel, progress);
+        return (observed, env);
+    }
 }
