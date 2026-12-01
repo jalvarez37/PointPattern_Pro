@@ -70,14 +70,15 @@ namespace PointPattern_Pro.Data
         }
 
         /// <summary>Colores graduados amarillo → rojo (cortes naturales) sobre un campo numérico.</summary>
-        public static void ApplyGraduatedColors(FeatureLayer layer, string field, int features, CIMSymbolReference template)
+        /// <param name="ramp">Rampa de color; null = amarillo → rojo.</param>
+        public static void ApplyGraduatedColors(FeatureLayer layer, string field, int features, CIMSymbolReference template, CIMColorRamp ramp = null)
         {
             var definition = new GraduatedColorsRendererDefinition
             {
                 ClassificationField = field,
                 ClassificationMethod = ClassificationMethod.NaturalBreaks,
                 BreakCount = Math.Max(2, Math.Min(5, features)),
-                ColorRamp = new CIMLinearContinuousColorRamp
+                ColorRamp = ramp ?? new CIMLinearContinuousColorRamp
                 {
                     FromColor = CIMColor.CreateRGBColor(255, 255, 178),
                     ToColor = CIMColor.CreateRGBColor(189, 0, 38),

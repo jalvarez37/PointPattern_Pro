@@ -69,6 +69,10 @@ public sealed record ModelQuadratTest(int Columns, int Rows, int[] Observed, dou
                                       double PValue, int SmallExpected);
 
 /// <summary>Gráfico de variable al acecho (lurking variable plot): residuo crudo acumulado frente a una covariable.</summary>
+/// <summary>Efecto de una covariable: λ̂(z) con su error estándar y la banda λ̂ ± 2·EE (effectfun de spatstat).</summary>
+public sealed record EffectResult(string Covariate, double[] Z, double[] Lambda, double[] StdError, double[] Lower, double[] Upper,
+                                  IReadOnlyDictionary<string, double> FixedValues, string? Type);
+
 public sealed record LurkingResult(string Covariate, double[] Value, double[] Empirical, double[] Sd, double MaxAbsRatio, double AtValue);
 
 /// <summary>
@@ -447,6 +451,70 @@ public sealed class PoissonModel : IPointProcessModel
             }
         });
         return new DensityGrid(ext, nx, ny, values);
+    }
+
+    /// <summary>
+    /// Efecto de una covariable (effectfun(fit, "Z", se.fit = TRUE) de spatstat): λ̂ en una secuencia de
+    /// <paramref name="nvalues"/> valores de Z que cubre su rango, con las demás covariables fijas, y su error estándar
+    /// por el método delta, EE(λ̂) = λ̂·√(mᵀ V m). La banda es λ̂ ± 2·EE, como spatstat.
+    /// </summary>
+    /// <param name="fixedValues">Valor de las demás covariables; las que falten se fijan en su media en la ventana
+    /// (spatstat exige darlas).</param>
+    /// <param name="range">Rango de Z; por defecto, el del ráster completo o el de Z en los puntos de cuadratura.</param>
+    /// <param name="location">Lugar para los términos de tendencia en x, y (por defecto, el centro de masa de W).</param>
+    public EffectResult Effect(string covariate, IReadOnlyDictionary<string, double>? fixedValues = null, int nvalues = 256, int type = 0,
+                               (double Min, double Max)? range = null, Point2D? location = null)
+    {
+        int idx = Array.IndexOf(Design.CovariateOrder, covariate);
+        if (idx < 0) throw new ArgumentException($"La covariable «{covariate}» no está en el modelo.");
+        if (nvalues < 2) throw new ArgumentException("Se necesitan al menos 2 valores.");
+        var q = Quadrature;
+        var cov = Design.Covariates;
+        // Medias de las covariables (y de x, y) en la ventana, ponderadas por los pesos de cuadratura.
+        var mean = new double[cov.Length];
+        double sw = 0, sx = 0, sy = 0;
+        double zmin = double.PositiveInfinity, zmax = double.NegativeInfinity;
+        for (int j = 0; j < q.Count; j++)
+        {
+            if (!Used[j] || (IsMultitype && q.Marks[j] != 0)) continue;
+            var zj = Design.CovariateValues(q.Points[j]);
+            double w = q.Weights[j];
+            sw += w;
+            sx += w * q.Points[j].X;
+            sy += w * q.Points[j].Y;
+            for (int k = 0; k < cov.Length; k++) mean[k] += w * zj[k];
+            zmin = Math.Min(zmin, zj[idx]);
+            zmax = Math.Max(zmax, zj[idx]);
+        }
+        for (int k = 0; k < cov.Length; k++) mean[k] /= sw;
+        var fixedUsed = new Dictionary<string, double>();
+        var zvec = new double[cov.Length];
+        for (int k = 0; k < cov.Length; k++)
+        {
+            if (k == idx) continue;
+            string name = Design.CovariateOrder[k];
+            zvec[k] = fixedValues != null && fixedValues.TryGetValue(name, out double v) ? v : mean[k];
+            fixedUsed[name] = zvec[k];
+        }
+        var (lo, hi) = range ?? (cov[idx] is RasterCovariate rc && double.IsFinite(rc.Min) ? (rc.Min, rc.Max) : (zmin, zmax));
+        var loc = location ?? new Point2D(sx / sw, sy / sw);
+        var zs = Statistics.BinnedDensity.Seq(lo, hi, nvalues);
+        int p = Design.P;
+        var row = new double[p];
+        var lam = new double[nvalues];
+        var se = new double[nvalues];
+        for (int i = 0; i < nvalues; i++)
+        {
+            zvec[idx] = zs[i];
+            if (!Design.Row(loc, type, zvec, row)) { lam[i] = se[i] = double.NaN; continue; }
+            double eta = Dot(Beta, row), v = 0;
+            for (int a = 0; a < p; a++)
+                for (int b = 0; b < p; b++) v += row[a] * CovarianceMatrix[a, b] * row[b];
+            lam[i] = Math.Exp(eta);
+            se[i] = lam[i] * Math.Sqrt(Math.Max(0, v));
+        }
+        return new EffectResult(covariate, zs, lam, se, lam.Select((l, i) => l - 2 * se[i]).ToArray(),
+                                lam.Select((l, i) => l + 2 * se[i]).ToArray(), fixedUsed, IsMultitype ? Types![type] : null);
     }
 
     /// <summary>λ̂ en los puntos de datos (en el orden del patrón).</summary>

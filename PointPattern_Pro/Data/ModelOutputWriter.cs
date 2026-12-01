@@ -29,7 +29,7 @@ namespace PointPattern_Pro.Data
         /// filtrada a la primera (cambie la consulta de definición para ver otra).
         /// </summary>
         public static Task<string> WriteSimulationsAsync(IReadOnlyList<(List<Point2D> Points, List<int> Marks)> sims, string[] types,
-                                                         SpatialReference sr, FeatureLayer pointLayer, int seed) =>
+                                                         SpatialReference sr, FeatureLayer pointLayer, int seed, double scale = 1) =>
             QueuedTask.Run(() =>
             {
                 var fields = new List<FieldDescription>
@@ -49,7 +49,7 @@ namespace PointPattern_Pro.Data
                         var (pts, marks) = sims[s];
                         for (int i = 0; i < pts.Count; i++)
                         {
-                            buffer[shapeField] = MapPointBuilderEx.CreateMapPoint(pts[i].X, pts[i].Y, sr);
+                            buffer[shapeField] = MapPointBuilderEx.CreateMapPoint(pts[i].X * scale, pts[i].Y * scale, sr);
                             buffer["Simulacion"] = s + 1;
                             buffer["Semilla"] = seed;
                             if (types != null) buffer["Tipo"] = types[marks[i]];

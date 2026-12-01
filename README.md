@@ -1,7 +1,8 @@
 # PointPattern Pro
 
 Add-in para ArcGIS Pro 3.7 (.NET 10) que analiza patrones puntuales: intensidad, tipo de interacción
-(agregación, regularidad o aleatoriedad espacial completa, CSR), patrones marcados y modelos de Poisson.
+(agregación, regularidad o aleatoriedad espacial completa, CSR), patrones marcados, modelos de Poisson, Gibbs y Cox, y las herramientas del taller de Gimond (teselas por covariable, ρ(z),
+ANN de orden k y test Monte Carlo).
 
 ## Estructura
 
@@ -18,12 +19,17 @@ Add-in para ArcGIS Pro 3.7 (.NET 10) que analiza patrones puntuales: intensidad,
   (capa de polígonos, con huecos y varias partes, o el rectángulo envolvente de los puntos).
 - **Intensidad**: λ = n / |W| con error estándar e intervalo de confianza.
 - **Vecino más cercano**: distancias (árbol kd) e índice de Clark-Evans con test Z, sin corrección y con la de
-  Donnelly en ventanas rectangulares.
+  Donnelly en ventanas rectangulares. Las líneas al vecino más cercano (PP_VecinoCercano) se colorean con la rampa
+  «Cold to Hot Diverging» de ArcGIS Colors invertida: rojo las distancias más cortas, azul las más largas.
 - **Cuadrantes**: χ² de Pearson frente a CSR con cuadrantes recortados a la ventana, razón varianza/media e
   índice de Morisita.
-- **Densidad kernel**: kernel gaussiano o cuártico, σ por la regla de Scott, por validación cruzada de
-  verosimilitud o manual, corrección de borde uniforme o de Diggle. Se guarda como ráster en la geodatabase
-  del proyecto y se agrega al mapa.
+- **Densidad kernel**: kernel gaussiano, cuártico, Epanechnikov, lineal, coseno, exponencial o de disco, σ por la regla
+  de Scott o de Silverman, por validación cruzada de verosimilitud o manual, corrección de borde uniforme o de Diggle. Se
+  guarda como ráster en la geodatabase del proyecto con el nombre del kernel — PP_Densidad_Gaussiano,
+  PP_Densidad_Cuartico, PP_Densidad_Epanechnikov, PP_Densidad_Lineal, PP_Densidad_Coseno, PP_Densidad_Exponencial o
+  PP_Densidad_Disco — y se agrega al mapa con la rampa «Cold to Hot Diverging» (azul = densidad baja, rojo = alta). Cada
+  corrida reemplaza solo el ráster del mismo kernel, así se pueden comparar varios en el mapa. Si el proyecto no tiene el
+  estilo «ArcGIS Colors», se usa una rampa equivalente y queda un aviso en el registro.
 
 La corrección de borde en ventanas poligonales se calcula de forma exacta: la ventana se descompone en un
 triángulo por arista con vértice en el punto, y la masa del kernel en cada triángulo se integra en coordenadas
@@ -122,13 +128,72 @@ En la pestaña **Modelos**, «Interacción entre puntos» agrega a la tendencia 
   por su contraste. **Salidas**: PP_Modelo_Coeficientes (Gibbs), PP_Modelo_Cox, PP_Intensidad_Cox, PP_Funcion_L_Modelo
   y PP_Simulacion.
 
-**Simular con parámetros** (botón del ribbon, o «Simular un modelo con parámetros dados» en la pestaña Modelos): genera
+**Simular con parámetros** (botón del ribbon, o pestaña **Simulación**, «Un modelo con parámetros dados»): genera
 patrones aleatorios (CSR), regulares (Strauss, núcleo duro, Strauss con núcleo duro, Geyer con γ < 1) o agregados (Geyer
 con γ > 1, Thomas, Matérn, LGCP) con los parámetros que se escriban, sobre la capa de polígonos de la ventana o la
 extensión visible del mapa, como PP_Simulacion. Pide solo los parámetros del modelo elegido y puede copiar los del último
 modelo ajustado.
 
 El área-interacción queda fuera (necesita el área exacta de una unión de discos recortada a la ventana).
+
+## Herramientas del taller (v0.6)
+
+Lo que hace falta para seguir en ArcGIS Pro el taller de Manuel Gimond sobre los Starbucks de Massachusetts
+(R/spatstat: `starbucks`, `ma` y `pop`, en km con `rescale`).
+
+- **Unidades del informe** (pestaña Datos, «Unidades del informe»): las del mapa (por defecto, como antes), km, m, millas
+  o pies. Como `rescale()`, las coordenadas se dividen por el factor al leer: distancias, áreas, intensidades, ejes de los
+  gráficos, tablas y valores que se escriben (σ, r, celda) quedan en la unidad elegida, y el intercepto de los modelos pasa
+  a β₀ − 2·ln(factor) (las pendientes de las covariables ráster no cambian). Capas y rásteres se siguen guardando en las
+  coordenadas del mapa.
+- **Cuadrantes por teselas de una covariable** (pestaña Cuadrantes, «Forma del cuadrante»): «Teselas por clases de un
+  ráster» (cortes manuales, p. ej. `4; 6; 8`, con −∞ y +∞ agregados e intervalos cerrados a la derecha como `cut()`, o N
+  clases por cuantiles; transformación opcional log(Z)) y «Teselas de una capa de polígonos» (un campo agrupa los
+  polígonos, recortados a la ventana). Para cada tesela: conteo, área dentro de la ventana, intensidad, esperado bajo CSR y
+  residuo, y el test χ²; capa PP_Teselas coloreada por intensidad.
+- **ρ(z)** (pestaña nueva **Covariable**, botón del ribbon «Intensidad ρ(z)»): intensidad en función de un ráster (o de la
+  distancia a una capa) sin modelo, con los métodos ratio, reweight y transform de `rhohat`, suavizado kernel con el ancho
+  `bw.nrd0` (factor de ajuste) y banda de confianza puntual; gráfico ρ̂ frente a z con la banda y la intensidad media, y
+  ráster PP_Rho = ρ̂(Z(u)). A diferencia de spatstat no se agrega ruido aleatorio a los valores (`jitter = FALSE`).
+- **Vecino de orden k** (pestaña Vecino más cercano, «Curva ANN(k)»): distancia media al k-ésimo vecino para k = 1…K con la
+  esperada bajo CSR, Γ(k + ½)/(Γ(k)·√(πλ)); gráfico y tabla PP_ANN_k.
+- **Test Monte Carlo** (misma pestaña, «Test Monte Carlo (ANN o Clark-Evans)»): ANN de orden k o el índice R de
+  Clark-Evans frente a CSR (n fijo o de Poisson), un Poisson con λ proporcional a un ráster (n fijo, como `rpoint(n, f = Z)`,
+  o de Poisson) o el último modelo ajustado. Histograma de los simulados con el observado; p bilateral del taller,
+  min(N₊ + 1, n + 1 − N₊)/(n + 1), y unilaterales; la semilla queda en el informe, el registro y PP_Historial.
+- **Poisson con λ proporcional a un ráster**: nuevo modelo en la pestaña Simulación (n fijo, n de Poisson o el ráster
+  como λ, como `rpoispp(Z)`), y nueva hipótesis nula de las envolventes de la pestaña Interacción (G, F, J, K, L y g), con la
+  media de las simulaciones como referencia.
+- **Gráfico de efecto** (pestaña Modelos, «Gráfico de efecto de una covariable»): λ̂(z) del Poisson ajustado con banda
+  λ̂ ± 2 EE (método delta), las demás covariables en su media en la ventana, como `effectfun(fit, "Z", se.fit = TRUE)`; si se
+  calculó ρ̂(z) para la misma capa (y en la misma escala, valor o logaritmo), se superpone.
+- **Envolventes de G y F del modelo** (pestaña Modelos, lista bajo «Envolvente…»): además de L, G y F homogéneas
+  (Kaplan-Meier) bajo el modelo ajustado (Poisson, Gibbs o Cox), con tests DCLF y MAD, como `envelope(fit, Gest)`; tabla
+  PP_Funcion_G_Modelo o PP_Funcion_F_Modelo.
+- **Kernel de disco** (pestaña Densidad kernel): uniforme en un círculo con la convención de spatstat (σ = desviación
+  estándar de cada coordenada, radio = 2σ), con corrección de borde uniforme o de Diggle (e(x) exacto en polígonos).
+
+Con los datos del taller (Starbucks en km, log de la población): las clases z ≤ 4, 4 < z ≤ 6, 6 < z ≤ 8 y z > 8 tienen
+0, 3, 86 y 82 puntos e intensidades 0; 0,00037; 0,0103 y 0,0889 por km² (χ² = 796, 3 gl); ANN(1) = 3,28 km y el test
+Monte Carlo con 599 simulaciones da p = 1/600 tanto bajo CSR como con λ proporcional a la población.
+
+## Diseño del panel
+
+- **Pestañas**: Vecino más cercano, Cuadrantes, Densidad kernel, Interacción, Marcas, Modelos, Covariable y **Simulación**.
+  La sección Datos (arriba) es fija. Cada pestaña se cierra con la × de su encabezado y se vuelve a abrir desde el botón
+  **«Pestañas ▾»** (casillas por pestaña) o con su botón de la cinta. Se reordenan arrastrando el encabezado (soltando
+  sobre la mitad izquierda o derecha de otra) o con el menú contextual del encabezado («Mover a la izquierda», «Mover a la
+  derecha», «Cerrar la pestaña»). «Pestañas ▾» también tiene «Expandir todos los grupos», «Colapsar todos los grupos» y
+  «Restablecer diseño».
+- **Simulación**: «Qué simular» = «Un modelo con parámetros dados» (CSR, Gibbs, Cox o Poisson con λ ∝ ráster) o «El
+  último modelo ajustado (pestaña Modelos)», con los patrones, la semilla y el botón «Simular». Los botones de la cinta
+  «Simular con parámetros» y «Simular modelo» abren esta pestaña con la opción correspondiente. La lista «Análisis» de
+  Modelos queda en «Ajustar un modelo» y «Comparar los modelos ajustados (AIC)».
+- **Grupos colapsables**: abiertos por defecto Datos, Curva ANN(k), Test Monte Carlo, Envolventes Monte Carlo y tests
+  globales (Interacción y Marcas), Covariables y tendencia, Diagnóstico y salidas, Modelo y parámetros, Área y Patrones y
+  semilla; cerrados por defecto los avanzados: Opciones avanzadas (densidad kernel: población y tamaño de celda),
+  Distancias (r máximo), Cuadratura (avanzado) y Opciones del estimador (ρ(z)).
+- El orden, las pestañas cerradas, el estado de cada grupo y la opción de Simulación se guardan con el proyecto.
 
 ## Validación
 
@@ -149,6 +214,7 @@ Rscript tools/R/generate_interaction_fixtures.R
 Rscript tools/R/generate_marked_fixtures.R
 Rscript tools/R/generate_model_fixtures.R
 Rscript tools/R/generate_gibbs_fixtures.R
+Rscript tools/R/generate_workshop_fixtures.R
 ```
 
 En la fase 2, K, L, G, J, las envolventes y los tests DCLF y MAD coinciden con spatstat 3.5 a 1e-6 (los tests
@@ -178,6 +244,22 @@ coeficientes y log-pseudoverosimilitud, y a 1e-5 en errores estándar, covarianz
 Matérn y LGCP sobre K, Thomas sobre g) reproducen las funciones teóricas de spatstat a 1e-6 y el mínimo del contraste de
 `kppm()` a 1e-6 (los parámetros a 1e-3, porque el contraste es muy plano). Las simulaciones se validan
 estadísticamente (número medio de puntos, núcleo duro respetado, parámetros recuperados al reajustar).
+
+En la fase 6 (herramientas del taller) se usan los Starbucks de Massachusetts en km con log(población) (`ppa.RData` del
+taller; ya no está en la rama principal de mgimond/Spatial, el script lo toma de su historial) y `bei`. Las teselas por
+clases de ráster (cortes manuales y cuartiles) y por polígonos coinciden con `quadratcount(X, tess = …)`, `intensity()` y
+`quadrat.test(X, tess = …)` a 1e-6, con la misma clasificación de píxeles (los de centro en W y con datos). ρ̂(z), su
+varianza y la banda coinciden con `rhohat(X, Z, method = …, jitter = FALSE)` a 1e-6 en los tres métodos: se reproduce
+exactamente la densidad por binning lineal de `density()` de R (la convolución directa en vez de FFT solo cambia el
+redondeo, que en las colas, donde ρ̂ ≈ 1e-13, se compara con error absoluto ≤ 1e-8 del máximo); los valores de z en los
+puntos coinciden con `interp.im` a 1e-10. `nndist(X, k)` y la media de ANN(k) para k = 1…170 y el R de Clark-Evans coinciden
+a 1e-6; la calibración del test Monte Carlo rechaza ≈ 5 % de 400 patrones CSR. El kernel de disco coincide con
+`density(X, kernel = "disc", at = "points")` a 1e-6 sin borde; e(x) se compara a 2e-6 con el área de W ∩ disco calculada en R
+con un polígono de 32 768 lados, y la superficie en máximo e integral a 5 % (spatstat discretiza puntos y kernel). El efecto
+de la covariable coincide con `effectfun` en `bei` a 1e-6 (λ̂) y 1e-5 (EE y banda), con un término lineal y uno cuadrático.
+El Poisson proporcional al ráster y las envolventes de G y F del modelo se validan estadísticamente (proporción de puntos
+por clase, tasa de rechazo del DCLF ≈ 5 % bajo el modelo verdadero y rechazo de un patrón de Thomas bajo Poisson), y el cambio
+de unidades se comprueba con β₀(km) = β₀(m) − 2·ln(1/1000).
 
 spatstat (GPL) solo se usa para producir valores de referencia; su código no se porta ni se distribuye.
 

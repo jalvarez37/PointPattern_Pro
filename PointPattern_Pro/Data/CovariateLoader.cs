@@ -28,7 +28,9 @@ namespace PointPattern_Pro.Data
         /// Lee el ráster en la extensión de la ventana (más un píxel de margen). Si su sistema de coordenadas no es el
         /// de los puntos, primero lo proyecta con Project Raster (bilineal) a la geodatabase del proyecto.
         /// </summary>
-        public static async Task<RasterCovariate> ReadRasterAsync(RasterLayer layer, string name, SpatialReference sr, Window window)
+        /// <param name="scale">Unidades del mapa por unidad del informe: <paramref name="window"/> viene en unidades del informe y
+        /// el ráster se devuelve en esas mismas unidades.</param>
+        public static async Task<RasterCovariate> ReadRasterAsync(RasterLayer layer, string name, SpatialReference sr, Window window, double scale = 1)
         {
             var (raster, rasterSr) = await QueuedTask.Run(() =>
             {
@@ -53,9 +55,9 @@ namespace PointPattern_Pro.Data
                 });
             }
 
-            var cov = await QueuedTask.Run(() => Read(raster, name, window, layer.Name + (projected != null ? " (proyectado)" : "")));
+            var cov = await QueuedTask.Run(() => Read(raster, name, window.Scaled(scale), layer.Name + (projected != null ? " (proyectado)" : "")));
             if (projected != null) await DeleteIfExistsAsync(projected);
-            return cov;
+            return cov.Scaled(1 / scale);
         }
 
         private static RasterCovariate Read(Raster raster, string name, Window window, string label)
@@ -91,15 +93,12 @@ namespace PointPattern_Pro.Data
             catch (Exception) { /* sin valor NoData */ }
             double? ndv = noData == null ? null : Convert.ToDouble(noData, System.Globalization.CultureInfo.InvariantCulture);
 
-            var values = new double[w * h];
-            for (int row = 0; row < h; row++)
-                for (int col = 0; col < w; col++)
-                {
-                    double v = Convert.ToDouble(data.GetValue(col, row), System.Globalization.CultureInfo.InvariantCulture);
-                    bool missing = (mask != null && Convert.ToInt32(mask.GetValue(col, row)) == 0)
-                                   || (ndv.HasValue && v == ndv.Value) || !double.IsFinite(v);
-                    values[(h - 1 - row) * w + col] = missing ? double.NaN : v; // el núcleo guarda desde la fila inferior
-                }
+            // GetPixelData devuelve [columna, fila], pero GetNoDataMask devuelve un byte[] con un bit por píxel (por
+            // ejemplo en un ASCII grid): leerla como 2D fallaba con «Array was not a two-dimensional array».
+            // La conversión (cualquier tipo de píxel y forma de la máscara) está en el núcleo y tiene pruebas.
+            var values = PointPatterns.Spatial.PixelBlockValues.ToBottomUp(data, mask, ndv, w, h);
+            if (values.All(double.IsNaN))
+                throw new InvalidOperationException($"El ráster «{label}» no tiene valores (todo NoData) dentro de la ventana de estudio.");
             var e = new Envelope(ext.XMin + c0 * cw, ext.YMax - (r1 + 1) * ch, ext.XMin + (c1 + 1) * cw, ext.YMax - r0 * ch);
             return new RasterCovariate(name, e, w, h, values, $"ráster «{label}», celda {Fmt(cw)}" + (Math.Abs(cw - ch) > 1e-9 * cw ? $" × {Fmt(ch)}" : ""));
         }
@@ -110,8 +109,10 @@ namespace PointPattern_Pro.Data
         /// Distancia a las entidades de una capa (puntos, líneas o polígonos), en las unidades del mapa. Dentro de un
         /// polígono la distancia es 0.
         /// </summary>
-        public static DistanceCovariate ReadDistance(FeatureLayer layer, string name, SpatialReference sr)
+        /// <param name="scale">Unidades del mapa por unidad del informe (las distancias salen en unidades del informe).</param>
+        public static DistanceCovariate ReadDistance(FeatureLayer layer, string name, SpatialReference sr, double scale = 1)
         {
+            double k = 1 / scale;
             var segments = new List<(Point2D, Point2D)>();
             var points = new List<Point2D>();
             var rings = new List<List<Point2D>>();
@@ -127,10 +128,10 @@ namespace PointPattern_Pro.Data
                     switch (shape)
                     {
                         case MapPoint p:
-                            points.Add(new Point2D(p.X, p.Y));
+                            points.Add(new Point2D(p.X * k, p.Y * k));
                             break;
                         case Multipoint mp:
-                            points.AddRange(mp.Points.Select(p => new Point2D(p.X, p.Y)));
+                            points.AddRange(mp.Points.Select(p => new Point2D(p.X * k, p.Y * k)));
                             break;
                         case Multipart part:
                         {
@@ -145,8 +146,8 @@ namespace PointPattern_Pro.Data
                                 var ring = new List<Point2D>();
                                 foreach (var seg in seq)
                                 {
-                                    var a = new Point2D(seg.StartPoint.X, seg.StartPoint.Y);
-                                    var c = new Point2D(seg.EndPoint.X, seg.EndPoint.Y);
+                                    var a = new Point2D(seg.StartPoint.X * k, seg.StartPoint.Y * k);
+                                    var c = new Point2D(seg.EndPoint.X * k, seg.EndPoint.Y * k);
                                     segments.Add((a, c));
                                     ring.Add(a);
                                 }

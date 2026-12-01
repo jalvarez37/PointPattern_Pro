@@ -25,7 +25,13 @@ namespace PointPattern_Pro.Data
         int NullPopulation = 0,
         string MarkField = null,
         IReadOnlyList<string> Marks = null,
-        int NullMarks = 0);
+        int NullMarks = 0,
+        double Scale = 1,
+        string MapUnit = null)
+    {
+        /// <summary>Encabezado de unidades del informe.</summary>
+        public string UnitsDescription => ReportUnits.Describe(Scale, Unit, MapUnit ?? Unit);
+    }
 
     /// <summary>Convierte capas de ArcGIS Pro en tipos del núcleo. Todos los métodos deben llamarse dentro de QueuedTask.Run.</summary>
     internal static class PatternLoader
@@ -44,8 +50,9 @@ namespace PointPattern_Pro.Data
         /// <param name="boundingMethod">Método de geometría envolvente cuando no hay capa de ventana.</param>
         /// <param name="populationField">Campo numérico de población (opcional): un peso por punto; los nulos cuentan 0.</param>
         /// <param name="markField">Campo de marca categórica (opcional): las entidades con marca nula se descartan.</param>
+        /// <param name="unit">Unidad de los informes: las coordenadas se dividen por el factor (unidades del mapa por unidad).</param>
         public static LoadedPattern Load(FeatureLayer pointLayer, FeatureLayer windowLayer, BoundingMethod boundingMethod, bool selectedOnly,
-                                         string populationField = null, string markField = null)
+                                         string populationField = null, string markField = null, ReportUnit unit = ReportUnit.Map)
         {
             if (pointLayer == null) throw new InvalidOperationException("Elija una capa de puntos.");
             if (pointLayer.ShapeType != esriGeometryType.esriGeometryPoint && pointLayer.ShapeType != esriGeometryType.esriGeometryMultipoint)
@@ -102,9 +109,12 @@ namespace PointPattern_Pro.Data
             if (values != null && !(values.Sum() > 0))
                 throw new InvalidOperationException($"La suma del campo «{populationField}» dentro de la ventana debe ser positiva.");
 
-            return new LoadedPattern(pattern, discarded, pattern.CountDuplicates(), sr, UnitAbbreviation(sr),
+            string mapUnit = UnitAbbreviation(sr);
+            var (scale, reportUnit) = ReportUnits.For(sr, unit, mapUnit);
+            if (scale != 1) pattern = pattern.Scaled(1 / scale);
+            return new LoadedPattern(pattern, discarded, pattern.CountDuplicates(), sr, reportUnit,
                 pointLayer.Name, windowDescription, windowPolygon, values == null ? null : populationField, values, nulls,
-                marks == null ? null : markField, marks, nullMarks);
+                marks == null ? null : markField, marks, nullMarks, scale, mapUnit);
         }
 
         private static (List<Point2D> Points, List<double> Values, int Nulls, List<string> Marks, int NullMarks) ReadPoints(
@@ -214,7 +224,7 @@ namespace PointPattern_Pro.Data
         /// Área donde simular un modelo: los polígonos de una capa (unidos) o, si no hay capa, la extensión visible del
         /// mapa activo. Exige coordenadas proyectadas. Llamar dentro de QueuedTask.Run.
         /// </summary>
-        public static (Window Window, SpatialReference Sr, string Unit, string Description) LoadArea(FeatureLayer polygonLayer)
+        public static (Window Window, SpatialReference Sr, string Unit, string Description, double Scale) LoadArea(FeatureLayer polygonLayer, ReportUnit unit = ReportUnit.Map)
         {
             if (polygonLayer != null)
             {
@@ -222,7 +232,8 @@ namespace PointPattern_Pro.Data
                 if (sr == null || !sr.IsProjected)
                     throw new InvalidOperationException("La capa del área debe estar en un sistema de coordenadas proyectado (las distancias se miden en el plano).");
                 var (w, _) = ReadWindow(polygonLayer, sr);
-                return (w, sr, UnitAbbreviation(sr), $"capa «{polygonLayer.Name}»");
+                var (s, u) = ReportUnits.For(sr, unit, UnitAbbreviation(sr));
+                return (w.Scaled(1 / s), sr, u, $"capa «{polygonLayer.Name}»", s);
             }
             var view = MapView.Active ?? throw new InvalidOperationException("Abra un mapa: el área es la extensión visible del mapa activo.");
             var ext = view.Extent;
@@ -230,10 +241,11 @@ namespace PointPattern_Pro.Data
             if (msr == null || !msr.IsProjected)
                 throw new InvalidOperationException("El mapa debe estar en un sistema de coordenadas proyectado para simular sobre su extensión (o elija una capa de polígonos).");
             if (!(ext.Width > 0) || !(ext.Height > 0)) throw new InvalidOperationException("La extensión del mapa está vacía.");
-            return (Window.Rectangle(ext.XMin, ext.XMax, ext.YMin, ext.YMax), msr, UnitAbbreviation(msr), "extensión visible del mapa");
+            var (ms, mu) = ReportUnits.For(msr, unit, UnitAbbreviation(msr));
+            return (Window.Rectangle(ext.XMin, ext.XMax, ext.YMin, ext.YMax).Scaled(1 / ms), msr, mu, "extensión visible del mapa", ms);
         }
 
-        private static (Window, Polygon) ReadWindow(FeatureLayer layer, SpatialReference sr)
+        internal static (Window, Polygon) ReadWindow(FeatureLayer layer, SpatialReference sr)
         {
             if (layer.ShapeType != esriGeometryType.esriGeometryPolygon)
                 throw new InvalidOperationException("La ventana de estudio debe ser una capa de polígonos.");
@@ -269,7 +281,7 @@ namespace PointPattern_Pro.Data
             return (Window.FromRings(rings), union);
         }
 
-        private static string UnitAbbreviation(SpatialReference sr)
+        internal static string UnitAbbreviation(SpatialReference sr)
         {
             string name = sr.Unit?.Name ?? "";
             if (name.IndexOf("Kilometer", StringComparison.OrdinalIgnoreCase) >= 0) return "km";

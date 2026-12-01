@@ -24,6 +24,21 @@ namespace PointPattern_Pro.UI
         public string EnvelopeLabel { get; set; } = "Envolvente";
         public string ObservedLabel { get; set; } = "Observada";
         public string TheoLabel { get; set; } = "Teórica (CSR)";
+        /// <summary>Segunda curva opcional, con su propia malla (p. ej. ρ̂(z) sobre el efecto del modelo).</summary>
+        public double[] ExtraR { get; set; }
+        public double[] Extra { get; set; }
+        public double[] ExtraLower { get; set; }
+        public double[] ExtraUpper { get; set; }
+        public string ExtraLabel { get; set; } = "";
+        /// <summary>Histograma opcional: bordes (n + 1) y conteos (n) de las barras.</summary>
+        public double[] BarEdges { get; set; }
+        public double[] BarCounts { get; set; }
+        public string BarLabel { get; set; } = "";
+        /// <summary>Línea vertical opcional (p. ej. el valor observado en un test Monte Carlo).</summary>
+        public double? Marker { get; set; }
+        public string MarkerLabel { get; set; } = "";
+        /// <summary>Verdadero si es un histograma (sin curvas).</summary>
+        public bool IsHistogram => BarEdges != null && BarCounts != null && BarEdges.Length == BarCounts.Length + 1 && BarCounts.Length > 0;
     }
 
     /// <summary>
@@ -55,6 +70,10 @@ namespace PointPattern_Pro.UI
         private static readonly Brush ObservedBrush = Freeze(new SolidColorBrush(Color.FromRgb(0, 114, 189)));
         private static readonly Brush TheoBrush = Freeze(new SolidColorBrush(Color.FromRgb(217, 83, 25)));
         private static readonly Brush EnvelopeBrush = Freeze(new SolidColorBrush(Color.FromArgb(70, 128, 128, 128)));
+        private static readonly Brush ExtraBrush = Freeze(new SolidColorBrush(Color.FromRgb(46, 139, 87)));
+        private static readonly Brush ExtraBandBrush = Freeze(new SolidColorBrush(Color.FromArgb(50, 46, 139, 87)));
+        private static readonly Brush BarBrush = Freeze(new SolidColorBrush(Color.FromArgb(150, 0, 114, 189)));
+        private static readonly Brush MarkerBrush = Freeze(new SolidColorBrush(Color.FromRgb(200, 0, 0)));
 
         private static Brush Freeze(Brush b)
         {
@@ -74,7 +93,7 @@ namespace PointPattern_Pro.UI
                 new FormattedText(s, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, size, brush ?? fg, dpi);
 
             dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, w, h));
-            if (data == null || data.R.Length < 2)
+            if (data == null || (data.R.Length < 2 && !data.IsHistogram))
             {
                 var t = Text("Calcule una función para ver el gráfico.");
                 dc.DrawText(t, new Point((w - t.Width) / 2, (h - t.Height) / 2));
@@ -82,11 +101,21 @@ namespace PointPattern_Pro.UI
             }
 
             // rango de los ejes
-            var all = data.Observed.Concat(data.Theo)
+            bool hist = data.IsHistogram;
+            var all = (hist ? data.BarCounts.Append(0.0) : data.Observed.Concat(data.Theo)
                 .Concat(data.Lower ?? Array.Empty<double>()).Concat(data.Upper ?? Array.Empty<double>())
+                .Concat(data.Extra ?? Array.Empty<double>()).Concat(data.ExtraLower ?? Array.Empty<double>())
+                .Concat(data.ExtraUpper ?? Array.Empty<double>()))
                 .Where(double.IsFinite).ToList();
             if (all.Count == 0) return;
-            double xmin = data.R[0], xmax = data.R[^1];
+            double xmin = hist ? data.BarEdges[0] : data.R[0], xmax = hist ? data.BarEdges[^1] : data.R[^1];
+            if (data.Marker is double mk && double.IsFinite(mk))
+            {
+                double span0 = Math.Max(xmax - xmin, 1e-12);
+                if (mk < xmin) xmin = mk - 0.03 * span0;
+                if (mk > xmax) xmax = mk + 0.03 * span0;
+            }
+            if (!(xmax > xmin)) { xmin -= 0.5; xmax += 0.5; }
             double ymin = all.Min(), ymax = all.Max();
             if (ymax - ymin < 1e-12) { ymin -= 1; ymax += 1; }
             double pad = 0.05 * (ymax - ymin);
@@ -145,8 +174,39 @@ namespace PointPattern_Pro.UI
                 }
             }
 
-            DrawSeries(dc, data.R, data.Theo, new Pen(TheoBrush, 1.5) { DashStyle = DashStyles.Dash }, X, Y);
-            DrawSeries(dc, data.R, data.Observed, new Pen(ObservedBrush, 2), X, Y);
+            if (hist)
+            {
+                for (int k = 0; k < data.BarCounts.Length; k++)
+                {
+                    double x0 = X(data.BarEdges[k]), x1 = X(data.BarEdges[k + 1]);
+                    double y0 = Y(0), y1 = Y(data.BarCounts[k]);
+                    if (y1 < y0) dc.DrawRectangle(BarBrush, new Pen(fg, 0.3), new Rect(x0, y1, Math.Max(0.5, x1 - x0), y0 - y1));
+                }
+            }
+            if (data.ExtraR != null && data.Extra != null && data.ExtraR.Length == data.Extra.Length)
+            {
+                if (data.ExtraLower != null && data.ExtraUpper != null)
+                    foreach (var (a, b) in FiniteRuns(data.ExtraR.Length, k => double.IsFinite(data.ExtraLower[k]) && double.IsFinite(data.ExtraUpper[k])))
+                    {
+                        var geo = new StreamGeometry();
+                        using (var ctx = geo.Open())
+                        {
+                            ctx.BeginFigure(new Point(X(data.ExtraR[a]), Y(data.ExtraUpper[a])), true, true);
+                            for (int k = a + 1; k <= b; k++) ctx.LineTo(new Point(X(data.ExtraR[k]), Y(data.ExtraUpper[k])), true, false);
+                            for (int k = b; k >= a; k--) ctx.LineTo(new Point(X(data.ExtraR[k]), Y(data.ExtraLower[k])), true, false);
+                        }
+                        geo.Freeze();
+                        dc.DrawGeometry(ExtraBandBrush, null, geo);
+                    }
+                DrawSeries(dc, data.ExtraR, data.Extra, new Pen(ExtraBrush, 2), X, Y);
+            }
+            if (!hist)
+            {
+                DrawSeries(dc, data.R, data.Theo, new Pen(TheoBrush, 1.5) { DashStyle = DashStyles.Dash }, X, Y);
+                DrawSeries(dc, data.R, data.Observed, new Pen(ObservedBrush, 2), X, Y);
+            }
+            if (data.Marker is double m && double.IsFinite(m))
+                dc.DrawLine(new Pen(MarkerBrush, 2), new Point(X(m), plot.Top), new Point(X(m), plot.Bottom));
             dc.Pop();
 
             dc.DrawRectangle(null, axisPen, plot);
@@ -160,12 +220,16 @@ namespace PointPattern_Pro.UI
             dc.Pop();
 
             // leyenda
-            var items = new List<(string Label, Brush Brush, bool Dashed, bool Box)>
+            var items = new List<(string Label, Brush Brush, bool Dashed, bool Box)>();
+            if (hist) items.Add((data.BarLabel, BarBrush, false, true));
+            else
             {
-                (data.ObservedLabel, ObservedBrush, false, false),
-                (data.TheoLabel, TheoBrush, true, false),
-            };
-            if (data.Lower != null) items.Add((data.EnvelopeLabel, EnvelopeBrush, false, true));
+                items.Add((data.ObservedLabel, ObservedBrush, false, false));
+                if (data.Theo != null && data.Theo.Any(double.IsFinite)) items.Add((data.TheoLabel, TheoBrush, true, false));
+                if (data.Lower != null) items.Add((data.EnvelopeLabel, EnvelopeBrush, false, true));
+            }
+            if (data.Extra != null && !string.IsNullOrEmpty(data.ExtraLabel)) items.Add((data.ExtraLabel, ExtraBrush, false, false));
+            if (data.Marker is double mm && double.IsFinite(mm) && !string.IsNullOrEmpty(data.MarkerLabel)) items.Add((data.MarkerLabel, MarkerBrush, false, false));
             double lx = plot.Left + 8, ly = plot.Top + 6;
             foreach (var item in items)
             {

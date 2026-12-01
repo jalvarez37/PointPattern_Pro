@@ -25,6 +25,7 @@ namespace PointPattern_Pro.Data
             {
                 var sr = data.SpatialReference;
                 var pts = data.Pattern.Points;
+                double s = data.Scale;
                 var fields = new List<FieldDescription>
                 {
                     Field("Punto", FieldType.Integer, "Punto (orden de lectura)"),
@@ -44,8 +45,8 @@ namespace PointPattern_Pro.Data
                         if (j < 0) continue;
                         var line = PolylineBuilderEx.CreatePolyline(new[]
                         {
-                            MapPointBuilderEx.CreateMapPoint(pts[i].X, pts[i].Y, sr),
-                            MapPointBuilderEx.CreateMapPoint(pts[j].X, pts[j].Y, sr),
+                            MapPointBuilderEx.CreateMapPoint(pts[i].X * s, pts[i].Y * s, sr),
+                            MapPointBuilderEx.CreateMapPoint(pts[j].X * s, pts[j].Y * s, sr),
                         }, sr);
                         buffer[shapeField] = line;
                         buffer["Punto"] = i + 1;
@@ -61,7 +62,9 @@ namespace PointPattern_Pro.Data
                 if (layer != null)
                 {
                     var template = SymbolFactory.Instance.ConstructLineSymbol(CIMColor.CreateRGBColor(200, 0, 0), 1.5, SimpleLineStyle.Solid);
-                    ApplyGraduatedColors(layer, DistanceField, pts.Count, template.MakeSymbolReference());
+                    // «Cold to Hot Diverging» invertida: rojo para las distancias más cortas, azul para las más largas.
+                    ApplyGraduatedColors(layer, DistanceField, pts.Count, template.MakeSymbolReference(),
+                                         ColorRamps.Find(ColorRamps.ColdToHot, inverted: true));
                 }
                 return output;
             });

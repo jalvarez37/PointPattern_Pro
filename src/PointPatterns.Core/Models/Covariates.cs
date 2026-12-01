@@ -97,6 +97,109 @@ public sealed class RasterCovariate : Covariate
         int r = Math.Clamp((int)Math.Round(fy, MidpointRounding.ToEven), 0, Rows - 1);
         return Values[r * Columns + c];
     }
+
+    /// <summary>El mismo ráster con la extensión multiplicada por <paramref name="factor"/> (cambio de unidades); los valores no cambian.</summary>
+    public RasterCovariate Scaled(double factor) => factor == 1 ? this
+        : new RasterCovariate(Name, new Envelope(Extent.MinX * factor, Extent.MinY * factor, Extent.MaxX * factor, Extent.MaxY * factor),
+                              Columns, Rows, Values, _description);
+
+    /// <summary>Área de un píxel.</summary>
+    public double PixelArea => CellWidth * CellHeight;
+
+    /// <summary>Centro del píxel (columna, fila desde abajo).</summary>
+    public Point2D PixelCenter(int column, int row) =>
+        new(Extent.MinX + (column + 0.5) * CellWidth, Extent.MinY + (row + 0.5) * CellHeight);
+
+    /// <summary>Píxel cuyo centro está más cerca de u (con la regla de empates de <see cref="ValueAt"/>), o −1 fuera del ráster.</summary>
+    public int PixelIndex(Point2D u)
+    {
+        double fx = (u.X - Extent.MinX) / CellWidth - 0.5;
+        double fy = (u.Y - Extent.MinY) / CellHeight - 0.5;
+        if (!(fx >= -0.5 && fx <= Columns - 0.5 && fy >= -0.5 && fy <= Rows - 0.5)) return -1;
+        int c = Math.Clamp((int)Math.Round(fx, MidpointRounding.ToEven), 0, Columns - 1);
+        int r = Math.Clamp((int)Math.Round(fy, MidpointRounding.ToEven), 0, Rows - 1);
+        return r * Columns + c;
+    }
+
+    /// <summary>
+    /// Píxel válido (según <paramref name="valid"/>) más cercano a u: primero entre los píxeles a ±2 filas y columnas
+    /// del que contiene a u (como nearest.valid.pixel de spatstat), si no, en anillos cada vez mayores. −1 si no hay.
+    /// </summary>
+    public int NearestValidPixel(Point2D u, Func<int, bool> valid)
+    {
+        double fx = (u.X - Extent.MinX) / CellWidth - 0.5;
+        double fy = (u.Y - Extent.MinY) / CellHeight - 0.5;
+        int c0 = Math.Clamp((int)Math.Round(fx, MidpointRounding.ToEven), 0, Columns - 1);
+        int r0 = Math.Clamp((int)Math.Round(fy, MidpointRounding.ToEven), 0, Rows - 1);
+        int maxRing = Math.Max(Columns, Rows);
+        int best = -1;
+        double bestD = double.PositiveInfinity;
+        for (int ring = 0; ring <= maxRing; ring++)
+        {
+            for (int r = r0 - ring; r <= r0 + ring; r++)
+            {
+                if (r < 0 || r >= Rows) continue;
+                bool edge = r == r0 - ring || r == r0 + ring;
+                for (int c = c0 - ring; c <= c0 + ring; c += edge ? 1 : Math.Max(1, 2 * ring))
+                {
+                    if (c < 0 || c >= Columns) continue;
+                    int k = r * Columns + c;
+                    if (!valid(k)) continue;
+                    double d = PixelCenter(c, r).DistanceSquaredTo(u);
+                    if (d < bestD) { bestD = d; best = k; }
+                }
+            }
+            // Se completa el anillo 2 (la búsqueda local de spatstat) antes de aceptar; después, el primer anillo con un válido.
+            if (best >= 0 && ring >= 2) break;
+        }
+        return best;
+    }
+
+    /// <summary>
+    /// Valor interpolado en u entre los centros de los píxeles, como interp.im de spatstat (interpolación lineal en
+    /// los dos triángulos de cada celda de centros). Los vecinos sin datos se reemplazan por el valor del píxel que
+    /// contiene a u. Si ese píxel no tiene datos (o u está fuera del ráster), se usa el píxel válido más cercano
+    /// (safelookup). NaN si el ráster no tiene ningún valor.
+    /// </summary>
+    public double InterpolateAt(Point2D u)
+    {
+        int own = PixelIndex(u);
+        if (own < 0 || double.IsNaN(Values[own]))
+        {
+            int k = NearestValidPixel(u, i => !double.IsNaN(Values[i]));
+            return k < 0 ? double.NaN : Values[k];
+        }
+        double fallback = Values[own];
+        double xx = (u.X - (Extent.MinX + CellWidth / 2)) / CellWidth;
+        double yy = (u.Y - (Extent.MinY + CellHeight / 2)) / CellHeight;
+        double xl = Math.Floor(xx), yl = Math.Floor(yy);
+        int c = (int)xl, r = (int)yl;
+        double dx = xx - xl, dy = yy - yl;
+        double V(int cc, int rr)
+        {
+            if (cc < 0 || cc >= Columns || rr < 0 || rr >= Rows) return fallback;
+            double v = Values[rr * Columns + cc];
+            return double.IsNaN(v) ? fallback : v;
+        }
+        return dx + dy <= 1
+            ? (1 - dx - dy) * V(c, r) + dx * V(c + 1, r) + dy * V(c, r + 1)
+            : (dx + dy - 1) * V(c + 1, r + 1) + (1 - dx) * V(c, r + 1) + (1 - dy) * V(c + 1, r);
+    }
+
+    /// <summary>Píxeles con datos cuyo centro está dentro de la ventana (la máscara de spatstat Z[W]).</summary>
+    public bool[] MaskInside(Window window)
+    {
+        var mask = new bool[Values.Length];
+        Parallel.For(0, Rows, r =>
+        {
+            for (int c = 0; c < Columns; c++)
+            {
+                int k = r * Columns + c;
+                mask[k] = !double.IsNaN(Values[k]) && window.Contains(PixelCenter(c, r));
+            }
+        });
+        return mask;
+    }
 }
 
 /// <summary>

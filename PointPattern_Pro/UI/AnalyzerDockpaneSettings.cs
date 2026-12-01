@@ -36,7 +36,7 @@ namespace PointPattern_Pro.UI
             "MarkGlobalTests", "MarkAlternative", "MarkSaveTable", "MarkPlot",
             "RiskType", "RiskBandwidth", "RiskSigma", "RiskCellSize", "RiskSurfaces", "RiskSegregationTest", "RiskSimulations",
             "Status", "Results",
-        }.Concat(ModelSettingKeys).ToArray();
+        }.Concat(ModelSettingKeys).Concat(WorkshopSettingKeys).Concat(LayoutSettingKeys).ToArray();
 
         /// <summary>Propiedades cuyo cambio marca el proyecto como modificado.</summary>
         private static readonly HashSet<string> PersistedProperties = new HashSet<string>
@@ -54,7 +54,7 @@ namespace PointPattern_Pro.UI
             nameof(MarkSimulations), nameof(MarkSeed), nameof(MarkFixedCount), nameof(MarkGlobalTests), nameof(MarkAlternative), nameof(MarkSaveTable),
             nameof(MarkPlot), nameof(RiskType), nameof(RiskBandwidthChoice), nameof(RiskSigma), nameof(RiskCellSize), nameof(RiskSurfaces),
             nameof(RiskSegregationTest), nameof(RiskSimulations),
-        }.Concat(ModelPersistedProperties).ToHashSet();
+        }.Concat(ModelPersistedProperties).Concat(WorkshopPersistedProperties).ToHashSet();
 
         // Capas y campo guardados que todavía no se encontraron (el mapa puede no estar activo al abrir el proyecto).
         private string _pendingPointUri, _pendingWindowUri, _pendingPopulation;
@@ -143,6 +143,8 @@ namespace PointPattern_Pro.UI
                 ["Results"] = Results,
             };
             CollectModelSettings(d);
+            CollectWorkshopSettings(d);
+            CollectLayoutSettings(d);
             return d;
         }
 
@@ -229,8 +231,10 @@ namespace PointPattern_Pro.UI
                 _pendingRiskType = NonEmpty("RiskType");
                 if (Get("Status") is string st && !string.IsNullOrEmpty(st)) Status = st + " (restaurado del proyecto)";
 
-                // Modelos
+                // Modelos y herramientas del taller
                 ApplyModelSettings(Get);
+                ApplyWorkshopSettings(Get);
+                ApplyLayoutSettings(Get);
 
                 _pendingPointUri = Get("PointLayer");
                 _pendingWindowUri = Get("WindowLayer");
@@ -252,12 +256,30 @@ namespace PointPattern_Pro.UI
             {
                 "ventana: " + (WindowLayer?.Name ?? "?"),
                 "solo selección: " + (SelectedOnly ? "sí" : "no"),
+                "unidades: " + ReportUnitChoice.Name,
             };
             switch (analysis)
             {
                 case HistoryNearestNeighbour:
                     parts.Add("alternativa: " + SelectedAlternative?.Name);
                     parts.Add("líneas en el mapa: " + (DrawNearestNeighbourLines ? "sí" : "no"));
+                    parts.Add("curva ANN(k): " + (AnnCurveEnabled ? $"k hasta {AnnMaxK}" + (AnnSaveTable ? ", tabla PP_ANN_k" : "") : "no"));
+                    parts.Add(McEnabled
+                        ? $"test Monte Carlo: {McStatistic.Name}" + (McNeedsOrder ? $", k = {McOrder}" : "") + $", H0 {McNull.Name}"
+                          + (McNeedsRaster ? $" ({McRaster?.Name})" : "") + $", {McSimulations} simulaciones, semilla {(_mcRunSeed?.ToString(CultureInfo.InvariantCulture) ?? McSeed)}"
+                        : "test Monte Carlo: no");
+                    break;
+                case HistoryTessellation:
+                    parts.Add("teselas: " + QuadratShapeChoice?.Name);
+                    if (IsRasterTess)
+                        parts.Add($"ráster: {TessRaster?.Name}, transformación {TessTransform.Name}, " + (IsManualBreaks ? $"cortes {TessBreaks}" : $"{TessClasses} clases por cuantiles"));
+                    else parts.Add($"capa: {TessPolygonLayer?.Name}, campo {TessField}");
+                    parts.Add("alternativa: " + SelectedAlternative?.Name);
+                    break;
+                case HistoryRho:
+                    parts.Add($"covariable: {RhoCovariate?.Label}" + (RhoCovariate?.IsRaster == true ? $", transformación {RhoTransform.Name}" : ""));
+                    parts.Add($"método: {RhoMethod.Name}, ajuste del ancho {RhoAdjust}, confianza {RhoConfidence}");
+                    parts.Add("ráster PP_Rho: " + (RhoRaster ? "sí" : "no"));
                     break;
                 case HistoryQuadrats:
                 case HistoryGrid:

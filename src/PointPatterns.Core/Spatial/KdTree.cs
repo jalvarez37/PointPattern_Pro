@@ -103,6 +103,73 @@ public sealed class KdTree
         }
     }
 
+    /// <summary>
+    /// Distancias a los <paramref name="k"/> vecinos más cercanos del punto <paramref name="self"/> (sin contarse a sí
+    /// mismo), ordenadas de menor a mayor. Los duplicados exactos dan distancia 0, como nndist(X, k) de spatstat.
+    /// </summary>
+    public double[] KNearestDistances(int self, int k)
+    {
+        if (k < 1 || k > _pts.Length - 1) throw new ArgumentOutOfRangeException(nameof(k), "El orden k debe estar entre 1 y n − 1.");
+        // Montículo de máximos con las k menores distancias² vistas hasta ahora.
+        var heap = new double[k];
+        int size = 0;
+        KNearest(0, _idx.Length, 0, _pts[self], self, heap, ref size);
+        var d = new double[size];
+        for (int i = 0; i < size; i++) d[i] = Math.Sqrt(heap[i]);
+        Array.Sort(d);
+        return d;
+    }
+
+    private void KNearest(int lo, int hi, int depth, Point2D q, int exclude, double[] heap, ref int size)
+    {
+        if (hi <= lo) return;
+        int mid = (lo + hi) >>> 1;
+        int id = _idx[mid];
+        var p = _pts[id];
+        if (id != exclude) Push(heap, ref size, p.DistanceSquaredTo(q));
+        bool byX = (depth & 1) == 0;
+        double diff = byX ? q.X - p.X : q.Y - p.Y;
+        if (diff < 0)
+        {
+            KNearest(lo, mid, depth + 1, q, exclude, heap, ref size);
+            if (diff * diff <= (size < heap.Length ? double.PositiveInfinity : heap[0])) KNearest(mid + 1, hi, depth + 1, q, exclude, heap, ref size);
+        }
+        else
+        {
+            KNearest(mid + 1, hi, depth + 1, q, exclude, heap, ref size);
+            if (diff * diff <= (size < heap.Length ? double.PositiveInfinity : heap[0])) KNearest(lo, mid, depth + 1, q, exclude, heap, ref size);
+        }
+    }
+
+    private static void Push(double[] heap, ref int size, double v)
+    {
+        if (size < heap.Length)
+        {
+            int i = size++;
+            heap[i] = v;
+            while (i > 0)
+            {
+                int parent = (i - 1) >> 1;
+                if (heap[parent] >= heap[i]) break;
+                (heap[parent], heap[i]) = (heap[i], heap[parent]);
+                i = parent;
+            }
+            return;
+        }
+        if (v >= heap[0]) return;
+        heap[0] = v;
+        int j = 0;
+        while (true)
+        {
+            int l = 2 * j + 1, r = l + 1, m = j;
+            if (l < size && heap[l] > heap[m]) m = l;
+            if (r < size && heap[r] > heap[m]) m = r;
+            if (m == j) break;
+            (heap[m], heap[j]) = (heap[j], heap[m]);
+            j = m;
+        }
+    }
+
     /// <summary>Llama a <paramref name="visit"/> con (índice, distancia²) para cada punto a distancia ≤ r de q.</summary>
     public void Radius(Point2D q, double r, Action<int, double> visit)
     {

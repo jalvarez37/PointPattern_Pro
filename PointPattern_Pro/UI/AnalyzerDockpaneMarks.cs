@@ -327,7 +327,8 @@ namespace PointPattern_Pro.UI
             var windowLayer = WindowLayer?.Layer;
             var method = WindowLayer?.Method ?? BoundingMethod.Envelope;
             bool selectedOnly = SelectedOnly;
-            var data = await QueuedTask.Run(() => PatternLoader.Load(pointLayer, windowLayer, method, selectedOnly, markField: field));
+            var unit = ReportUnitChoice.Value;
+            var data = await QueuedTask.Run(() => PatternLoader.Load(pointLayer, windowLayer, method, selectedOnly, markField: field, unit: unit));
             if (windowLayer == null && ShowWindowOnMap)
             {
                 string key = $"{pointLayer?.URI}|{method}|{data.Pattern.Count}|{data.WindowPolygon.Area:R}";
@@ -397,6 +398,7 @@ namespace PointPattern_Pro.UI
 
         private async Task RunCrossAsync(CancellationToken token)
         {
+            MarkPlot = null;
             var kind = MarkFunction.Value;
             var correction = MarkCorrection?.Value ?? CrossFunctions.AvailableCorrections(kind)[0];
             double? rmax = string.IsNullOrWhiteSpace(MarkRMax) ? null : ParseDouble(MarkRMax, "r máximo");
@@ -559,7 +561,7 @@ namespace PointPattern_Pro.UI
                     token.ThrowIfCancellationRequested();
                     string name = RiskRasterName(x.Types[t], used);
                     Status = $"Guardando {name}…";
-                    paths.Add(await DensityRasterWriter.WriteAndAddAsync(grids.Grids[t], data.SpatialReference, name, replace: true));
+                    paths.Add(await DensityRasterWriter.WriteAndAddAsync(grids.Grids[t], data.SpatialReference, name, replace: true, scale: data.Scale));
                 }
             }
             if (method != RiskBandwidth.Manual) RiskSigma = sigma.ToString("G6", CultureInfo.CurrentCulture);

@@ -19,8 +19,13 @@ namespace PointPattern_Pro.Data
         private const double NoData = -9999;
 
         /// <param name="replace">Si es verdadero, quita del mapa y borra el ráster de la corrida anterior con el mismo nombre.</param>
-        public static async Task<string> WriteAndAddAsync(DensityGrid grid, SpatialReference sr, string name, bool replace = false)
+        /// <param name="scale">Unidades del mapa por unidad del informe: la extensión se lleva a las coordenadas del mapa
+        /// (los valores quedan por unidad² del informe).</param>
+        /// <param name="rampName">Rampa de los estilos del sistema para el estiramiento (null = la de ArcGIS por defecto).</param>
+        public static async Task<string> WriteAndAddAsync(DensityGrid grid, SpatialReference sr, string name, bool replace = false, double scale = 1,
+                                                         string rampName = null)
         {
+            grid = grid.Scaled(scale);
             if (Math.Abs(grid.CellWidth - grid.CellHeight) > 1e-9 * grid.CellWidth)
                 throw new InvalidOperationException("El ráster necesita celdas cuadradas.");
 
@@ -64,7 +69,11 @@ namespace PointPattern_Pro.Data
             // 3. Capa en el mapa activo.
             var map = MapView.Active?.Map;
             if (map != null)
-                await QueuedTask.Run(() => LayerFactory.Instance.CreateLayer(new Uri(output), map, 0, name));
+                await QueuedTask.Run(() =>
+                {
+                    var layer = LayerFactory.Instance.CreateLayer(new Uri(output), map, 0, name);
+                    if (rampName != null && layer is RasterLayer rl) ColorRamps.ApplyToRaster(rl, ColorRamps.Find(rampName));
+                });
             return output;
         }
 
