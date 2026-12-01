@@ -26,6 +26,10 @@ public sealed class PointPattern
     /// <summary>Índice espacial (se construye una sola vez).</summary>
     public KdTree Tree => _tree ??= new KdTree(Points);
 
+    /// <summary>El patrón con las coordenadas (y la ventana) multiplicadas por <paramref name="factor"/> (cambio de unidades).</summary>
+    public PointPattern Scaled(double factor) => factor == 1 ? this
+        : new PointPattern(Points.Select(p => new Point2D(p.X * factor, p.Y * factor)).ToList(), Window.Scaled(factor));
+
     /// <summary>Crea un patrón descartando los puntos que caen fuera de la ventana.</summary>
     public static PointPattern Create(IEnumerable<Point2D> points, Window window, out int discarded)
     {

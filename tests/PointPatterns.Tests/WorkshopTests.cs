@@ -2,6 +2,7 @@ using PointPatterns.Exploration;
 using PointPatterns.Geometry;
 using PointPatterns.Models;
 using PointPatterns.Statistics;
+using Xunit.Abstractions;
 
 namespace PointPatterns.Tests;
 
@@ -11,6 +12,10 @@ namespace PointPatterns.Tests;
 /// </summary>
 public class WorkshopTests
 {
+    private readonly ITestOutputHelper _out;
+
+    public WorkshopTests(ITestOutputHelper output) => _out = output;
+
     private const double Exact = 1e-6;
 
     private static RasterCovariate LogPop(WorkshopFixture f) => f.Logpop.ToCovariate("logpop");
@@ -364,6 +369,82 @@ public class WorkshopTests
             Assert.True(Interaction.Envelopes.Dclf(env).PValue <= 0.05, $"{kind}: DCLF no rechaza");
             Assert.True(Interaction.Envelopes.Mad(env).PValue <= 0.05, $"{kind}: MAD no rechaza");
         }
+    }
+
+    #endregion
+
+    #region B5: unidades del informe
+
+    [Fact]
+    public void Rescaling_units_changes_intercept_by_two_log_factor_and_keeps_slopes()
+    {
+        // m → km: factor 1/1000. Como rescale() de spatstat: β₀ pasa a β₀ − 2·ln(factor), las pendientes de las
+        // covariables ráster no cambian y las de x, y se dividen por el factor.
+        var bf = ModelFixture.Load("bei");
+        var x = bf.ToPattern();
+        const double f = 0.001;
+        // Covariable suave (sin empates de píxel que el redondeo pueda resolver distinto al reescalar).
+        static double Z(Point2D u) => Math.Sin(u.X / 200) + Math.Cos(u.Y / 90);
+        var spec = new PoissonModelSpec { Terms = new[] { new CovariateTerm("elev") }, Trend = SpatialTrend.Linear };
+        var m = PoissonModel.Fit(x, spec, new Dictionary<string, Covariate> { ["elev"] = new FunctionCovariate("elev", Z) });
+        var ms = PoissonModel.Fit(x.Scaled(f), spec,
+            new Dictionary<string, Covariate> { ["elev"] = new FunctionCovariate("elev", u => Z(new Point2D(u.X / f, u.Y / f))) });
+        Tol.Close(m.Beta[0] - 2 * Math.Log(f), ms.Beta[0], 1e-7, "β₀");
+        Tol.Close(m.Beta[1], ms.Beta[1], 1e-6, "elev");
+        Tol.Close(m.Beta[2] / f, ms.Beta[2], 1e-6, "x");
+        Tol.Close(m.Beta[3] / f, ms.Beta[3], 1e-6, "y");
+        Tol.Close(m.Summary.LogLikelihood - x.Count * 2 * Math.Log(f), ms.Summary.LogLikelihood, 1e-9, "logL");
+
+        // ANN en km y ρ̂ en puntos por km²
+        var sw = WorkshopFixture.Starbucks;
+        var xs = sw.ToPattern();
+        Tol.Close(NearestNeighbourOrder.MeanDistance(xs, 2) / f, NearestNeighbourOrder.MeanDistance(xs.Scaled(1 / f), 2), 1e-12, "ANN");
+        var z = LogPop(sw);
+        var r1 = Rhohat.Compute(xs, z);
+        var r2 = Rhohat.Compute(xs.Scaled(1 / f), z.Scaled(1 / f));
+        Tol.Close(r1.Rho[300] * f * f, r2.Rho[300], 1e-9, "ρ̂ por unidad²");
+    }
+
+    #endregion
+
+    #region Valores del taller (los que informa el add-in con los Starbucks en km)
+
+    [Fact]
+    public void Workshop_values_with_the_starbucks_data()
+    {
+        const int seed = 20261201;
+        var f = WorkshopFixture.Starbucks;
+        var x = f.ToPattern();
+        var logpop = LogPop(f);
+        var pop = f.Pop.ToCovariate("pop");
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        string N(double v) => v.ToString("G6", inv);
+
+        var cls = CovariateTessellation.Classify(logpop, x.Window, new[] { 4.0, 6.0, 8.0 }, false, true);
+        var t = CovariateTessellation.FromRaster(x, cls);
+        foreach (var tile in t.Tiles) _out.WriteLine($"tesela {tile.Label}: n = {tile.Count}, área = {N(tile.Area)} km², λ = {N(tile.Intensity)} por km²");
+        _out.WriteLine($"χ² = {N(t.ChiSquared)}, gl = {t.DegreesOfFreedom}, p = {t.PValue:E3}");
+
+        var rho = Rhohat.Compute(x, logpop);
+        for (int z = 4; z <= 10; z++)
+            _out.WriteLine($"ρ̂({z}) = {N(rho.At(z))} [{N(rho.LowerAt(z))}; {N(rho.UpperAt(z))}]");
+        _out.WriteLine($"ρ̂: σ = {N(rho.Bandwidth)}, media = {N(rho.Average)}");
+
+        foreach (int k in new[] { 1, 2, 10, 100 })
+            _out.WriteLine($"ANN({k}) = {N(NearestNeighbourOrder.MeanDistance(x, k))} km");
+
+        var csr = MonteCarloNearestNeighbour.Run(x, NearestNeighbourStatistic.MeanDistance, 1, Interaction.Envelopes.Csr(x, true), 599, seed, "CSR");
+        var model = new RasterIntensity(pop, x.Window, RasterCountMode.Fixed, x.Count);
+        var inh = MonteCarloNearestNeighbour.Run(x, NearestNeighbourStatistic.MeanDistance, 1,
+            rng => new PointPattern(model.Simulate(rng).Points, x.Window), 599, seed, "pop");
+        _out.WriteLine($"MC CSR: obs {N(csr.Observed)}, media sim {N(csr.SimulatedMean)}, N+ = {csr.Greater}, p bilateral = {N(csr.PTwoSided)}");
+        _out.WriteLine($"MC λ∝pop: obs {N(inh.Observed)}, media sim {N(inh.SimulatedMean)}, N+ = {inh.Greater}, p bilateral = {N(inh.PTwoSided)}, p menor = {N(inh.PLess)}");
+        Assert.Equal(1.0 / 600, csr.PTwoSided, 12); // el ANN observado (3,28 km) es mucho menor que bajo CSR
+
+        var b = x.Window.Bounds;
+        var disc = KernelDensity.OnSquareGrid(x, new KernelOptions(50, KernelType.Disc, EdgeCorrection.Uniform), Math.Max(b.Width, b.Height) / 250);
+        double dmax = disc.Values.Where(v => !double.IsNaN(v)).Max();
+        _out.WriteLine($"Kernel de disco σ = 50 km (R = 100 km), borde uniforme: máximo {N(dmax)} por km²; spatstat (77 × 150 píxeles): {N(f.Disc.Single(d => d.Sigma == 50).GridMax)}");
     }
 
     #endregion

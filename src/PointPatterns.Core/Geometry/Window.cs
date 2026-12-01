@@ -49,6 +49,18 @@ public sealed partial class Window
 
     public static Window Rectangle(Envelope e) => Rectangle(e.MinX, e.MaxX, e.MinY, e.MaxY);
 
+    /// <summary>
+    /// La misma ventana con las coordenadas multiplicadas por <paramref name="factor"/> (cambio de unidades, como
+    /// rescale() de spatstat con 1/factor): las distancias se multiplican por el factor y las áreas por su cuadrado.
+    /// </summary>
+    public Window Scaled(double factor)
+    {
+        if (!(factor > 0)) throw new ArgumentException("El factor de escala debe ser positivo.");
+        if (factor == 1) return this;
+        if (IsRectangle) return Rectangle(Bounds.MinX * factor, Bounds.MaxX * factor, Bounds.MinY * factor, Bounds.MaxY * factor);
+        return new Window(_rings.Select(r => r.Select(p => new Point2D(p.X * factor, p.Y * factor)).ToArray()).ToArray(), false);
+    }
+
     /// <summary>Crea la ventana a partir de anillos. Un único anillo rectangular se reconoce como rectángulo.</summary>
     public static Window FromRings(IEnumerable<IEnumerable<Point2D>> rings)
     {

@@ -176,6 +176,13 @@ public sealed class DensityGrid
     public double CellCenterX(int column) => Extent.MinX + (column + 0.5) * CellWidth;
     public double CellCenterY(int row) => Extent.MinY + (row + 0.5) * CellHeight;
 
+    /// <summary>
+    /// La misma grilla con la extensión multiplicada por <paramref name="factor"/> (para guardarla en las coordenadas del
+    /// mapa); los valores no cambian.
+    /// </summary>
+    public DensityGrid Scaled(double factor) => factor == 1 ? this
+        : new DensityGrid(new Envelope(Extent.MinX * factor, Extent.MinY * factor, Extent.MaxX * factor, Extent.MaxY * factor), Columns, Rows, Values);
+
     /// <summary>Integral aproximada de la superficie sobre la ventana (≈ número esperado de puntos).</summary>
     public double Integral()
     {

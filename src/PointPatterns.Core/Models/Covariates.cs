@@ -98,6 +98,11 @@ public sealed class RasterCovariate : Covariate
         return Values[r * Columns + c];
     }
 
+    /// <summary>El mismo ráster con la extensión multiplicada por <paramref name="factor"/> (cambio de unidades); los valores no cambian.</summary>
+    public RasterCovariate Scaled(double factor) => factor == 1 ? this
+        : new RasterCovariate(Name, new Envelope(Extent.MinX * factor, Extent.MinY * factor, Extent.MaxX * factor, Extent.MaxY * factor),
+                              Columns, Rows, Values, _description);
+
     /// <summary>Área de un píxel.</summary>
     public double PixelArea => CellWidth * CellHeight;
 
