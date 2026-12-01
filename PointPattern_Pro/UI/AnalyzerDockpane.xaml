@@ -223,7 +223,8 @@
                     <ComboBox ItemsSource="{Binding EdgeCorrections}" SelectedItem="{Binding EdgeCorrectionChoice}" DisplayMemberPath="Name"/>
                     <TextBlock Style="{StaticResource Label}" Text="Tamaño de celda (vacío = automático)"/>
                     <TextBox Text="{Binding CellSize, UpdateSourceTrigger=PropertyChanged}"/>
-                    <Button Style="{StaticResource RunButton}" Content="Calcular y agregar al mapa" Command="{Binding KernelCommand}"/>
+                    <Button Style="{StaticResource RunButton}" Content="Calcular y agregar al mapa" Command="{Binding KernelCommand}"
+                            ToolTip="Crea PP_Densidad_&lt;kernel&gt; (PP_Densidad_Gaussiano, PP_Densidad_Cuartico, PP_Densidad_Disco…) en la geodatabase del proyecto. Reemplaza solo el ráster del mismo kernel, así puede comparar varios en el mapa."/>
                 </StackPanel>
             </TabItem>
             <TabItem Header="Interacción">

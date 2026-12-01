@@ -19,12 +19,17 @@ ANN de orden k y test Monte Carlo).
   (capa de polígonos, con huecos y varias partes, o el rectángulo envolvente de los puntos).
 - **Intensidad**: λ = n / |W| con error estándar e intervalo de confianza.
 - **Vecino más cercano**: distancias (árbol kd) e índice de Clark-Evans con test Z, sin corrección y con la de
-  Donnelly en ventanas rectangulares.
+  Donnelly en ventanas rectangulares. Las líneas al vecino más cercano (PP_VecinoCercano) se colorean con la rampa
+  «Cold to Hot Diverging» de ArcGIS Colors invertida: rojo las distancias más cortas, azul las más largas.
 - **Cuadrantes**: χ² de Pearson frente a CSR con cuadrantes recortados a la ventana, razón varianza/media e
   índice de Morisita.
-- **Densidad kernel**: kernel gaussiano o cuártico, σ por la regla de Scott, por validación cruzada de
-  verosimilitud o manual, corrección de borde uniforme o de Diggle. Se guarda como ráster en la geodatabase
-  del proyecto y se agrega al mapa.
+- **Densidad kernel**: kernel gaussiano, cuártico, Epanechnikov, lineal, coseno, exponencial o de disco, σ por la regla
+  de Scott o de Silverman, por validación cruzada de verosimilitud o manual, corrección de borde uniforme o de Diggle. Se
+  guarda como ráster en la geodatabase del proyecto con el nombre del kernel — PP_Densidad_Gaussiano,
+  PP_Densidad_Cuartico, PP_Densidad_Epanechnikov, PP_Densidad_Lineal, PP_Densidad_Coseno, PP_Densidad_Exponencial o
+  PP_Densidad_Disco — y se agrega al mapa con la rampa «Cold to Hot Diverging» (azul = densidad baja, rojo = alta). Cada
+  corrida reemplaza solo el ráster del mismo kernel, así se pueden comparar varios en el mapa. Si el proyecto no tiene el
+  estilo «ArcGIS Colors», se usa una rampa equivalente y queda un aviso en el registro.
 
 La corrección de borde en ventanas poligonales se calcula de forma exacta: la ventana se descompone en un
 triángulo por arista con vértice en el punto, y la masa del kernel en cada triángulo se integra en coordenadas

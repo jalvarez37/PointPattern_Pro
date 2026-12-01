@@ -699,8 +699,11 @@ namespace PointPattern_Pro.UI
                 });
 
                 Status = "Guardando el ráster…";
-                string name = "Densidad_kernel_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
-                string path = await DensityRasterWriter.WriteAndAddAsync(grid, data.SpatialReference, name, scale: data.Scale);
+                // Un ráster por tipo de kernel (PP_Densidad_Gaussiano, PP_Densidad_Disco…): se reemplaza solo el del mismo
+                // tipo, así se pueden comparar kernels en el mapa. Rampa «Cold to Hot Diverging»: azul bajo, rojo alto.
+                string name = KernelRasterName(kernel);
+                string path = await DensityRasterWriter.WriteAndAddAsync(grid, data.SpatialReference, name, replace: true, scale: data.Scale,
+                                                                        rampName: ColorRamps.ColdToHot);
 
                 string popNote = data.Population == null ? "" :
                     (data.NullPopulation > 0 ? $"  {data.NullPopulation} entidades con «{data.PopulationField}» nulo cuentan 0." + Environment.NewLine : "")
@@ -708,7 +711,7 @@ namespace PointPattern_Pro.UI
                         ? "  Nota: el ancho de banda de Scott y el de validación cruzada no usan la población; el de Silverman sí." + Environment.NewLine
                         : "");
                 Results = Header(data) + ExplorationReport.Kernel(options, grid, data.Unit, note, data.PopulationField) + popNote
-                          + $"  Ráster: {path}" + Environment.NewLine;
+                          + $"  Ráster: {path} (reemplaza solo el anterior del mismo kernel; rampa «{ColorRamps.ColdToHot}», azul = baja, rojo = alta)" + Environment.NewLine;
                 if (manualSigma == null) Sigma = options.Sigma.ToString("G6", CultureInfo.CurrentCulture);
                 Status = "Listo. La superficie se agregó al mapa.";
                 ActionLog.Info(HistoryKernel + ": listo", $"σ = {options.Sigma.ToString("G6", CultureInfo.InvariantCulture)}, {grid.Columns} × {grid.Rows} celdas; ráster {path}");
@@ -725,6 +728,19 @@ namespace PointPattern_Pro.UI
                 IsRunning = false;
             }
         }
+
+        /// <summary>Nombre del ráster de densidad según el kernel (sin tildes ni espacios).</summary>
+        internal static string KernelRasterName(KernelType kernel) => "PP_Densidad_" + kernel switch
+        {
+            KernelType.Gaussian => "Gaussiano",
+            KernelType.Quartic => "Cuartico",
+            KernelType.Epanechnikov => "Epanechnikov",
+            KernelType.Linear => "Lineal",
+            KernelType.Cosine => "Coseno",
+            KernelType.Exponential => "Exponencial",
+            KernelType.Disc => "Disco",
+            _ => kernel.ToString(),
+        };
 
         private static int ParseInt(string text, string what)
         {
