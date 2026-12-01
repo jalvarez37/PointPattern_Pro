@@ -90,7 +90,12 @@ namespace PointPattern_Pro.UI
     }
 
     /// <summary>Lo que la pestaña Interacción concluyó sobre una capa, para conectarlo con el modelamiento.</summary>
-    internal sealed record InteractionNote(string PointLayerUri, string Function, string Conclusion, string[] Hints);
+    internal sealed record InteractionNote(string PointLayerUri, string Function, string Conclusion, string[] Hints)
+    {
+        /// <summary>Tipo de cada pista (EscalaCumulos, RadioInhibicion, NucleoDuro…) y su distancia, para proponer r.</summary>
+        public string[] HintKinds { get; init; }
+        public double?[] HintDistances { get; init; }
+    }
 
     /// <summary>Pestaña «Modelos» (fase 4): modelos de Poisson homogéneo, inhomogéneo y multitipo.</summary>
     internal partial class AnalyzerDockpaneViewModel
@@ -103,7 +108,7 @@ namespace PointPattern_Pro.UI
 
         public IReadOnlyList<Choice<ModelAnalysis>> ModelAnalyses { get; } = new[]
         {
-            new Choice<ModelAnalysis>(ModelAnalysis.Fit, "Ajustar un modelo de Poisson"),
+            new Choice<ModelAnalysis>(ModelAnalysis.Fit, "Ajustar un modelo"),
             new Choice<ModelAnalysis>(ModelAnalysis.Compare, "Comparar los modelos ajustados (AIC)"),
             new Choice<ModelAnalysis>(ModelAnalysis.Simulate, "Simular el último modelo ajustado"),
         };
@@ -436,8 +441,15 @@ namespace PointPattern_Pro.UI
         }
 
         /// <summary>Lo llama la pestaña Interacción al terminar, para conectar sus sugerencias con los modelos.</summary>
-        private void RememberInteraction(string layerUri, FunctionKind kind, string conclusion, IEnumerable<string> hints) =>
-            _interactionNote = new InteractionNote(layerUri, InteractionReport.Symbol(kind), conclusion, hints.ToArray());
+        private void RememberInteraction(string layerUri, FunctionKind kind, string conclusion, IReadOnlyList<InteractionReport.ModelingHint> hints, string unit)
+        {
+            _interactionNote = new InteractionNote(layerUri, InteractionReport.Symbol(kind), conclusion, hints.Select(h => h.Text(unit)).ToArray())
+            {
+                HintKinds = hints.Select(h => h.Kind).ToArray(),
+                HintDistances = hints.Select(h => h.Distance).ToArray(),
+            };
+            NotifyPropertyChanged(nameof(ModelStructureHint));
+        }
 
         #endregion
 
@@ -487,6 +499,11 @@ namespace PointPattern_Pro.UI
 
         private async Task RunFitAsync(CancellationToken token)
         {
+            if (!IsPoissonStructure)
+            {
+                await RunProcessFitAsync(token);
+                return;
+            }
             // Parámetros
             bool inhom = IsInhomogeneousModel;
             bool multitype = ModelMultitype;
@@ -639,7 +656,7 @@ namespace PointPattern_Pro.UI
                               (r.env == null ? "active la envolvente de L inhomogénea para saber cuánta queda una vez descontada la variación que explica este modelo."
                                              : "la envolvente de L inhomogénea (abajo) dice cuánta queda una vez descontada la variación que explica este modelo."));
                 if (note.Hints.Length > 0)
-                    sb.Append(" Sugerencias de esa pestaña (orientativas, para la fase 5): " + string.Join(" ", note.Hints));
+                    sb.Append(" Sugerencias de esa pestaña (orientativas; pruebe un modelo de Gibbs o de Cox en «Interacción entre puntos»): " + string.Join(" ", note.Hints));
                 warnings.Add(sb.ToString());
             }
 
@@ -669,6 +686,8 @@ namespace PointPattern_Pro.UI
             _fittedModels.RemoveAll(e => e.DataKey == key && e.Label == model.Summary.Formula);
             _fittedModels.Add(new FittedModelEntry(model.Summary.Formula, key, model.Summary, DateTime.Now));
             _lastModel = model;
+            _lastProcess = model;
+            _lastCluster = null;
             _lastModelData = data;
             LastModelText = $"Último modelo: {ModelReport.ModelName(spec)}, {model.Summary.Formula} ({DataLabel(data, multitype)}); AIC = {N(model.Summary.Aic)}.";
             MarkDirty();
@@ -760,6 +779,11 @@ namespace PointPattern_Pro.UI
 
         private async Task RunSimulateAsync(CancellationToken token)
         {
+            if (_lastModel == null && _lastProcess != null)
+            {
+                await RunProcessSimulateAsync(_lastProcess, token);
+                return;
+            }
             var model = _lastModel ?? throw new InvalidOperationException("Ajuste primero un modelo en esta sesión (la simulación usa el último modelo ajustado).");
             var data = _lastModelData;
             int nsim = ParseInt(ModelSimulations, "patrones simulados");
@@ -802,6 +826,11 @@ namespace PointPattern_Pro.UI
             if (analysis == HistoryModelFit)
             {
                 parts.Add("modelo: " + ModelKindChoice.Name);
+                parts.Add("interacción: " + ModelStructureChoice.Name);
+                if (NeedsRadius) parts.Add("r: " + (string.IsNullOrWhiteSpace(ModelRadius) ? "por perfil" : ModelRadius));
+                if (NeedsHardCore) parts.Add("h: " + (string.IsNullOrWhiteSpace(ModelHardCore) ? "estimado" : ModelHardCore));
+                if (NeedsSaturation) parts.Add("saturación: " + ModelSaturation);
+                if (IsCoxStructure) parts.Add($"contraste sobre {CoxStatistic.Name}, r máximo {(string.IsNullOrWhiteSpace(CoxRMax) ? "automático" : CoxRMax)}");
                 parts.Add("multitipo: " + (ModelMultitype ? $"sí (campo «{SelectedMarkField}»" + (ModelTypeInteraction ? ", con interacción tipo × covariables)" : ")") : "no"));
                 if (IsInhomogeneousModel)
                 {
@@ -822,7 +851,7 @@ namespace PointPattern_Pro.UI
             }
             else if (analysis == HistoryModelSimulate)
             {
-                parts.Add($"modelo: {_lastModel?.Summary.Formula ?? "(ninguno)"}");
+                parts.Add($"modelo: {(_lastProcess != null ? _lastProcess.Name + " " + _lastProcess.Formula : "(ninguno)")}");
                 parts.Add($"patrones: {ModelSimulations}, semilla {(_modelRunSeed?.ToString(CultureInfo.InvariantCulture) ?? ModelSeed)}");
             }
             else parts.Add($"{_fittedModels.Count} modelos en la lista");
@@ -840,7 +869,8 @@ namespace PointPattern_Pro.UI
             "ModelDropOne", "ModelIntensityRaster", "ModelPerTypeRasters", "ModelCellSize", "ModelResidualRaster", "ModelResidualSigma",
             "ModelQuadratTest", "ModelQuadratColumns", "ModelQuadratRows", "ModelLurking", "ModelLurkingCovariate", "ModelEnvelope",
             "ModelEnvelopeSimulations", "ModelEnvelopeType", "ModelSeed", "ModelGlobalTests", "ModelSaveTable", "ModelSimulations",
-            "ModelPlot", "ModelList", "InteractionNote",
+            "ModelPlot", "ModelList", "InteractionNote", "ModelStructure", "ModelRadius", "ModelHardCore", "ModelSaturation",
+            "CoxStatistic", "CoxRMax",
         };
 
         private static string[] ModelPersistedProperties => new[]
@@ -850,6 +880,7 @@ namespace PointPattern_Pro.UI
             nameof(ModelResidualRaster), nameof(ModelResidualSigma), nameof(ModelQuadratTest), nameof(ModelQuadratColumns), nameof(ModelQuadratRows),
             nameof(ModelLurking), nameof(ModelLurkingCovariate), nameof(ModelEnvelope), nameof(ModelEnvelopeSimulations), nameof(ModelEnvelopeType),
             nameof(ModelSeed), nameof(ModelGlobalTests), nameof(ModelSaveTable), nameof(ModelSimulations), nameof(ModelPlot),
+            nameof(ModelStructureChoice), nameof(ModelRadius), nameof(ModelHardCore), nameof(ModelSaturation), nameof(CoxStatistic), nameof(CoxRMax),
         };
 
         private void CollectModelSettings(Dictionary<string, string> d)
@@ -886,6 +917,12 @@ namespace PointPattern_Pro.UI
             d["ModelPlot"] = SerializePlot(ModelPlot);
             d["ModelList"] = SerializeModelList();
             d["InteractionNote"] = SerializeNote(_interactionNote);
+            d["ModelStructure"] = ModelStructureChoice.Value.ToString();
+            d["ModelRadius"] = ModelRadius;
+            d["ModelHardCore"] = ModelHardCore;
+            d["ModelSaturation"] = ModelSaturation;
+            d["CoxStatistic"] = CoxStatistic.Value.ToString();
+            d["CoxRMax"] = CoxRMax;
         }
 
         private void ApplyModelSettings(Func<string, string> get)
@@ -898,6 +935,12 @@ namespace PointPattern_Pro.UI
             ModelKindChoice = Pick(ModelKinds, "ModelKind", ModelKindChoice);
             ModelTrend = Pick(ModelTrends, "ModelTrend", ModelTrend);
             ModelEnvelopeType = Pick(EnvelopeTypes, "ModelEnvelopeType", ModelEnvelopeType);
+            ModelStructureChoice = Pick(ModelStructures, "ModelStructure", ModelStructureChoice);
+            CoxStatistic = Pick(CoxStatistics, "CoxStatistic", CoxStatistic);
+            if (get("ModelRadius") is string mr) ModelRadius = mr;
+            if (get("ModelHardCore") is string mh) ModelHardCore = mh;
+            if (get("ModelSaturation") is string msat && msat.Length > 0) ModelSaturation = msat;
+            if (get("CoxRMax") is string crm) CoxRMax = crm;
             if (Bool("ModelMultitype") is bool mm) ModelMultitype = mm;
             if (Bool("ModelTypeInteraction") is bool mti) ModelTypeInteraction = mti;
             if (Bool("ModelDropOne") is bool mdo) ModelDropOne = mdo;
@@ -921,6 +964,8 @@ namespace PointPattern_Pro.UI
             DeserializeModelList(get("ModelList"));
             _interactionNote = DeserializeNote(get("InteractionNote"));
             _lastModel = null;
+            _lastProcess = null;
+            _lastCluster = null;
             _lastModelData = null;
             LastModelText = _fittedModels.Count > 0
                 ? $"Hay {_fittedModels.Count} modelos guardados para comparar. Para simular, vuelva a ajustar el modelo en esta sesión."

@@ -76,7 +76,7 @@ public sealed record LurkingResult(string Covariate, double[] Value, double[] Em
 /// mínimos cuadrados iterativamente reponderados (Baddeley y Turner 2000; Baddeley, Rubak y Turner 2015,
 /// cap. 9). Sin covariables es el Poisson homogéneo: λ = n/|W|.
 /// </summary>
-public sealed class PoissonModel
+public sealed class PoissonModel : IPointProcessModel
 {
     private PoissonModel(Design design, Quadrature q, double[] beta, double[,] cov, PoissonFitSummary summary,
                          bool[] used, double[][] rows, double[] lambda, Window window, IReadOnlyDictionary<string, Covariate> covariates)
@@ -108,6 +108,10 @@ public sealed class PoissonModel
     /// <summary>λ̂ en cada punto de cuadratura (NaN en los no usados).</summary>
     public double[] FittedAtQuadrature { get; }
     public bool IsMultitype => Spec.Multitype;
+    public string Name => ModelReport.ModelName(Spec);
+    public string Formula => Summary.Formula;
+    private double[]? _bounds;
+    (List<Point2D> Points, List<int> Marks) IPointProcessModel.Simulate(Random rng) => Simulate(rng, _bounds ??= IntensityBounds());
     public string[]? Types => Design.Types;
     public int TypeCount => Design.Types?.Length ?? 1;
 

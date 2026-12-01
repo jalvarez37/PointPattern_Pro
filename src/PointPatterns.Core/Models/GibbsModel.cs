@@ -53,7 +53,7 @@ public sealed class GibbsModel : IPointProcessModel
     public string[]? Types => Interaction.TypeNames;
     public int TypeCount => Interaction.TypeCount;
     public bool IsStationary => TrendSpec.IsHomogeneous;
-    public string Name => "Gibbs: " + Summary.Interaction;
+    public string Name => ModelReport.GibbsName(Interaction.Kind, IsMultitype);
     public string Formula => Summary.Formula;
 
     /// <summary>γ = e^θ de cada columna de la interacción.</summary>
@@ -430,8 +430,6 @@ public sealed class GibbsModel : IPointProcessModel
     /// <summary>Simula el modelo por nacimiento y muerte de Metropolis-Hastings (ver <see cref="GibbsSimulator"/>).</summary>
     public (List<Point2D> Points, List<int> Marks) Simulate(Random rng) => new GibbsSimulator(this).Run(rng);
 
-    /// <summary>Número medio de puntos en simulaciones del modelo (lo estima simulando si no hay fórmula).</summary>
-    public double? ExpectedCount => null;
 
     #endregion
 }
