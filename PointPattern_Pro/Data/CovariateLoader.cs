@@ -93,15 +93,12 @@ namespace PointPattern_Pro.Data
             catch (Exception) { /* sin valor NoData */ }
             double? ndv = noData == null ? null : Convert.ToDouble(noData, System.Globalization.CultureInfo.InvariantCulture);
 
-            var values = new double[w * h];
-            for (int row = 0; row < h; row++)
-                for (int col = 0; col < w; col++)
-                {
-                    double v = Convert.ToDouble(data.GetValue(col, row), System.Globalization.CultureInfo.InvariantCulture);
-                    bool missing = (mask != null && Convert.ToInt32(mask.GetValue(col, row)) == 0)
-                                   || (ndv.HasValue && v == ndv.Value) || !double.IsFinite(v);
-                    values[(h - 1 - row) * w + col] = missing ? double.NaN : v; // el núcleo guarda desde la fila inferior
-                }
+            // GetPixelData devuelve [columna, fila], pero GetNoDataMask devuelve un byte[] con un bit por píxel (por
+            // ejemplo en un ASCII grid): leerla como 2D fallaba con «Array was not a two-dimensional array».
+            // La conversión (cualquier tipo de píxel y forma de la máscara) está en el núcleo y tiene pruebas.
+            var values = PointPatterns.Spatial.PixelBlockValues.ToBottomUp(data, mask, ndv, w, h);
+            if (values.All(double.IsNaN))
+                throw new InvalidOperationException($"El ráster «{label}» no tiene valores (todo NoData) dentro de la ventana de estudio.");
             var e = new Envelope(ext.XMin + c0 * cw, ext.YMax - (r1 + 1) * ch, ext.XMin + (c1 + 1) * cw, ext.YMax - r0 * ch);
             return new RasterCovariate(name, e, w, h, values, $"ráster «{label}», celda {Fmt(cw)}" + (Math.Abs(cw - ch) > 1e-9 * cw ? $" × {Fmt(ch)}" : ""));
         }
