@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "Si usas este software, por favor cítalo con los metadatos de este archivo."
+type: software
+title: "PointPattern Pro: Add-in para ArcGIS Pro de análisis de patrones puntuales"
+abstract: >-
+  Add-in .NET para ArcGIS Pro que permite el análisis de patrones puntuales:
+  parámetros, tipos de interacción (agregación, regularidad, CSR) y modelamiento.
+authors:
+  - family-names: Alvarez
+    given-names: Juan
+    alias: jalvarez37
+version: "0.6"
+date-released: "2026-12-02"
+repository-code: "https://github.com/jalvarez37/PointPattern_Pro"
+url: "https://github.com/jalvarez37/PointPattern_Pro"
+keywords:
+  - ArcGIS Pro
+  - add-in
+  - patrones puntuales
+  - point pattern analysis
+  - estadística espacial
