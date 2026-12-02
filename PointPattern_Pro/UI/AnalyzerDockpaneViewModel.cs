@@ -629,7 +629,8 @@ namespace PointPattern_Pro.UI
                 string path = await QuadratLayerWriter.WriteAndAddAsync(r, data, pointLayer);
 
                 Results = Header(data) + ExplorationReport.Quadrats(r)
-                          + Environment.NewLine + $"  Capa de cuadrantes: {path}" + Environment.NewLine;
+                          + Environment.NewLine + $"  Capa de cuadrantes: {path}" + Environment.NewLine
+                          + Environment.NewLine + ExplorationReport.QuadratGuide();
                 Status = "Listo. La capa de cuadrantes se agregó al mapa (reemplaza la anterior).";
                 ActionLog.Info(HistoryQuadrats + ": listo", $"{r.Quadrats.Count} cuadrantes, χ² = {r.ChiSquared.ToString("G6", CultureInfo.InvariantCulture)}, p = {r.PValue.ToString("G4", CultureInfo.InvariantCulture)}; capa {path}");
                 await RecordRunAsync(HistoryQuadrats, data, path);

@@ -87,6 +87,22 @@ public static class ExplorationReport
         return sb.ToString();
     }
 
+    /// <summary>Guía genérica para leer el test de cuadrantes; no depende de los valores calculados.</summary>
+    public static string QuadratGuide()
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("CÓMO INTERPRETAR");
+        sb.AppendLine("  χ² de Pearson: p < 0,05 indica que el patrón no es CSR (aleatoriedad espacial completa).");
+        sb.AppendLine("    χ² > gl apunta a agregación; χ² mucho menor que gl, a regularidad (gl = n.º de cuadrantes − 1).");
+        sb.AppendLine("  Varianza/media (VMR): ≈ 1 aleatorio, > 1 agregado, < 1 regular.");
+        sb.AppendLine("    Su prueba de significancia es el índice de dispersión (n − 1)·VMR ~ χ²,");
+        sb.AppendLine("    equivalente al χ² de Pearson cuando los cuadrantes son iguales.");
+        sb.AppendLine("  Índice de Morisita (Iδ): ≈ 1 aleatorio, > 1 agregado, < 1 regular.");
+        sb.AppendLine("    Es poco sensible al número de puntos (N), pero sensible al tamaño de cuadrante.");
+        sb.AppendLine("  Nota: los tres resultados dependen del tamaño de cuadrante elegido; conviene comparar con otras grillas.");
+        return sb.ToString();
+    }
+
     public static string ShapeName(QuadratShape s) => s switch
     {
         QuadratShape.Hexagon => "hexágonos",
