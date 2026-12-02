@@ -279,4 +279,7 @@ PointPattern Pro es software libre: puedes redistribuirlo y modificarlo bajo los
 [Licencia Pública General de GNU, versión 3](LICENSE) (GPL-3.0-only), publicada por la Free Software Foundation.
 Se distribuye con la esperanza de que sea útil, pero SIN NINGUNA GARANTÍA. Consulta el archivo `LICENSE` para más detalles.
 
+Como el add-in se enlaza con ArcGIS Pro y su SDK, que son propietarios, se otorga un permiso adicional
+(sección 7 de la GPL v3) que permite distribuirlo combinado con esas bibliotecas. Ver [`LICENSE-EXCEPTION.md`](LICENSE-EXCEPTION.md).
+
 Copyright (C) 2026 Juan Alvarez
