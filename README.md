@@ -272,3 +272,11 @@ dotnet build PointPattern_Pro.slnx
 ```
 
 El paquete queda en `PointPattern_Pro\bin\Debug\net10.0-windows\PointPattern_Pro.esriAddinX`.
+
+## Licencia
+
+PointPattern Pro es software libre: puedes redistribuirlo y modificarlo bajo los términos de la
+[Licencia Pública General de GNU, versión 3](LICENSE) (GPL-3.0-only), publicada por la Free Software Foundation.
+Se distribuye con la esperanza de que sea útil, pero SIN NINGUNA GARANTÍA. Consulta el archivo `LICENSE` para más detalles.
+
+Copyright (C) 2026 Juan Alvarez

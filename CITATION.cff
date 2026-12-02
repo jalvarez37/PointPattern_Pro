@@ -10,6 +10,7 @@ authors:
     given-names: Juan
     alias: jalvarez37
 version: "0.6"
+license: GPL-3.0-only
 date-released: "2026-12-02"
 repository-code: "https://github.com/jalvarez37/PointPattern_Pro"
 url: "https://github.com/jalvarez37/PointPattern_Pro"
