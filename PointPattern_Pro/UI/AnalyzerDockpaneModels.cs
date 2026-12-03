@@ -499,6 +499,8 @@ namespace PointPattern_Pro.UI
                 ModelAnalysis.SimulateParametric => HistoryParametric,
                 _ => HistoryModelFit,
             };
+            // La semilla de la corrida anterior no debe aparecer en el «inicio» de esta (se elige al simular).
+            _modelRunSeed = null;
             try
             {
                 ActionLog.Info(history + ": inicio", DescribeParameters(history));
