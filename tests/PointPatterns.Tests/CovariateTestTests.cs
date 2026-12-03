@@ -34,12 +34,13 @@ public class CovariateTestTests
     public void Berman_z1_is_the_standardised_sum()
     {
         var zv = new[] { 0.0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
-        var zx = new[] { 7.0, 8, 9, 9.5 };
+        var zx = new[] { 5.5, 6.5, 7.5, 8.5 }; // u = 0,6…0,9, sin empates
         var t = CovariateTest.Compute(zx, zv);
         double mean = 4.5, var = zv.Sum(v => (v - mean) * (v - mean)) / zv.Length;
         Tol.Close((zx.Sum() - 4 * mean) / Math.Sqrt(4 * var), t.BermanZ1, 1e-12, "Z₁");
         Assert.Equal(mean, t.MeanInWindow, 12);
         Assert.True(t.KsExact);
+        Assert.False(t.Ties);
     }
 
     /// <summary>Campo suave fijo, sin relación con la ubicación de puntos CSR.</summary>
