@@ -535,6 +535,7 @@ namespace PointPattern_Pro.UI
             ClearNearestNeighbourPlots();
             try
             {
+                _mcRunSeed = null; // se sortea más adelante; no mostrar la de la corrida anterior
                 string nnPath = null; ActionLog.Info(HistoryNearestNeighbour + ": inicio", DescribeParameters(HistoryNearestNeighbour));
                 var alt = SelectedAlternative.Value;
                 bool draw = DrawNearestNeighbourLines;

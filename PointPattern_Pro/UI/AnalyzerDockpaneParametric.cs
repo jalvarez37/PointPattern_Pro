@@ -336,6 +336,6 @@ namespace PointPattern_Pro.UI
         }
 
         private string DescribeParametric() =>
-            $"modelo: {ParametricModelChoice.Name}; área: {(SimUseWindowLayer ? "capa de ventana" : "extensión del mapa")}; patrones: {ModelSimulations}, semilla {ModelSeed}";
+            $"modelo: {ParametricModelChoice.Name}; área: {(SimUseWindowLayer ? "capa de ventana" : "extensión del mapa")}; patrones: {ModelSimulations}, semilla {SeedText(_modelRunSeed, ModelSeed)}";
     }
 }

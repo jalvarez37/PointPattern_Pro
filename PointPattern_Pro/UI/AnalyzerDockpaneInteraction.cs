@@ -400,7 +400,7 @@ namespace PointPattern_Pro.UI
                 parts.Add("hipótesis nula: " + EnvelopeNullChoice.Name + (EnvelopeNeedsRaster ? $" ({EnvelopeRaster?.Name})" : ""));
                 parts.Add($"envolvente: {EnvelopeTypeChoice.Name}, {EnvelopeSimulations} simulaciones"
                           + (EnvelopeFixedCount ? ", n fijo" : ", Poisson")
-                          + $", semilla {(_runSeed?.ToString(CultureInfo.InvariantCulture) ?? EnvelopeSeed)}");
+                          + $", semilla {SeedText(_runSeed, EnvelopeSeed)}");
                 parts.Add("tests DCLF y MAD: " + (UseGlobalTests ? "sí" : "no"));
                 parts.Add("alternativa: " + InteractionAlternative.Name);
             }
