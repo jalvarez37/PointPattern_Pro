@@ -432,7 +432,8 @@ namespace PointPattern_Pro.UI
                 return list;
             }, token);
             Status = "Guardando PP_Simulacion…";
-            string path = await ModelOutputWriter.WriteSimulationsAsync(sims, model.IsMultitype ? model.Types : null, data.SpatialReference, PointLayer?.Layer, seed, data.Scale);
+            string path = await ModelOutputWriter.WriteSimulationsAsync(sims, model.IsMultitype ? model.Types : null, data.SpatialReference, PointLayer?.Layer, seed, data.Scale,
+                $"{model.Name} {model.Formula}");
 
             var sb = new StringBuilder(Header(data));
             sb.AppendLine($"SIMULACIÓN DEL MODELO: {model.Name.ToUpper(CultureInfo.CurrentCulture)} ({model.Formula})");
@@ -445,7 +446,7 @@ namespace PointPattern_Pro.UI
             sb.AppendLine($"  Capa: {path}" + (nsim > 1 ? " (filtrada a la simulación 1; cambie la consulta de definición «Simulacion = …» para ver otra)" : ""));
             sb.AppendLine("  Compare los simulados con el patrón observado: si se ven claramente distintos, el modelo no capta algo de los datos.");
             Results = sb.ToString();
-            Status = "Listo. El patrón simulado se agregó al mapa (reemplaza al anterior).";
+            Status = "Listo. El patrón simulado se agregó al mapa encima de los puntos (reemplaza al anterior).";
             ActionLog.Info(HistoryModelSimulate + ": listo", $"{model.Name}, {nsim} patrones, semilla {seed}; capa {path}");
             await RecordRunAsync(HistoryModelSimulate, data, path);
         }

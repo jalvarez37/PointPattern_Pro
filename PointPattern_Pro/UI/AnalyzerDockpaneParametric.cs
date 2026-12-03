@@ -226,7 +226,8 @@ namespace PointPattern_Pro.UI
                 return list;
             }, token);
             Status = "Guardando PP_Simulacion…";
-            string path = await ModelOutputWriter.WriteSimulationsAsync(sims, null, sr, PointLayer?.Layer, seed, scale);
+            string path = await ModelOutputWriter.WriteSimulationsAsync(sims, null, sr, PointLayer?.Layer, seed, scale,
+                ParametricModelChoice.Name + " (parámetros dados)");
 
             var counts = sims.Select(s => s.Item1.Count).ToArray();
             double expected = ParametricSimulation.ExpectedCount(window, spec);
@@ -245,7 +246,7 @@ namespace PointPattern_Pro.UI
             sb.AppendLine($"  Capa: {path}" + (nsim > 1 ? " (filtrada a la simulación 1; cambie la consulta de definición «Simulacion = …» para ver otra)" : ""));
             sb.AppendLine("  Para comprobar el carácter del patrón, úselo como capa de puntos y calcule L con envolvente en la pestaña Interacción.");
             Results = sb.ToString();
-            Status = "Listo. El patrón simulado se agregó al mapa (reemplaza al anterior).";
+            Status = "Listo. El patrón simulado se agregó al mapa encima de los puntos (reemplaza al anterior).";
             ActionLog.Info(HistoryParametric + ": listo", $"{ParametricSimulation.Describe(spec, unit)}; área {description}; {nsim} patrones, semilla {seed}; capa {path}");
         }
 
