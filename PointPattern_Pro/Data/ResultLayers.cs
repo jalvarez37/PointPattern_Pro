@@ -69,6 +69,18 @@ namespace PointPattern_Pro.Data
             return layer;
         }
 
+        /// <summary>
+        /// Agrega la clase de entidad al mapa activo justo encima de la capa de puntos (al principio si la capa de
+        /// puntos no está en el primer nivel del mapa), para que no quede tapada por los puntos observados.
+        /// </summary>
+        public static FeatureLayer AddAbove(string path, string layerName, FeatureLayer pointLayer)
+        {
+            var map = MapView.Active?.Map;
+            if (map == null) return null;
+            int index = pointLayer == null ? -1 : map.Layers.IndexOf(pointLayer);
+            return LayerFactory.Instance.CreateLayer(new Uri(path), map, Math.Max(0, index), layerName) as FeatureLayer;
+        }
+
         /// <summary>Colores graduados amarillo → rojo (cortes naturales) sobre un campo numérico.</summary>
         /// <param name="ramp">Rampa de color; null = amarillo → rojo.</param>
         public static void ApplyGraduatedColors(FeatureLayer layer, string field, int features, CIMSymbolReference template, CIMColorRamp ramp = null)

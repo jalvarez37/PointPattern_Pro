@@ -26,10 +26,13 @@ namespace PointPattern_Pro.Data
         /// <summary>
         /// Patrones simulados del modelo como PP_Simulacion (reemplaza la anterior): un punto por entidad, con el
         /// número de simulación y, en el modelo multitipo, el tipo. Con varias simulaciones, la capa se muestra
-        /// filtrada a la primera (cambie la consulta de definición para ver otra).
+        /// filtrada a la primera (cambie la consulta de definición para ver otra). La capa se agrega encima de la capa de
+        /// puntos (debajo quedaba tapada por los puntos observados) y su nombre dice qué modelo se simuló.
         /// </summary>
+        /// <param name="description">Modelo simulado, para el nombre de la capa (p. ej. «Poisson inhomogéneo ~ elev»).</param>
         public static Task<string> WriteSimulationsAsync(IReadOnlyList<(List<Point2D> Points, List<int> Marks)> sims, string[] types,
-                                                         SpatialReference sr, FeatureLayer pointLayer, int seed, double scale = 1) =>
+                                                         SpatialReference sr, FeatureLayer pointLayer, int seed, double scale,
+                                                         string description) =>
             QueuedTask.Run(() =>
             {
                 var fields = new List<FieldDescription>
@@ -59,7 +62,7 @@ namespace PointPattern_Pro.Data
                     cursor.Flush();
                 });
 
-                var layer = AddBelow(output, sims.Count > 1 ? $"Patrón simulado del modelo (1 de {sims.Count})" : "Patrón simulado del modelo", pointLayer);
+                var layer = AddAbove(output, SimulationLayerName(description, sims.Count), pointLayer);
                 if (layer != null)
                 {
                     var symbol = SymbolFactory.Instance.ConstructPointSymbol(CIMColor.CreateRGBColor(230, 120, 0), 5, SimpleMarkerStyle.Circle);
@@ -85,6 +88,14 @@ namespace PointPattern_Pro.Data
                 }
                 return output;
             });
+
+        /// <summary>Nombre de la capa simulada: «Simulación: modelo» y, con varias, cuál se muestra.</summary>
+        internal static string SimulationLayerName(string description, int count)
+        {
+            string name = string.IsNullOrWhiteSpace(description) ? "Patrón simulado del modelo" : "Simulación: " + description.Trim();
+            if (name.Length > 120) name = name.Substring(0, 117) + "…";
+            return count > 1 ? $"{name} (1 de {count})" : name;
+        }
 
         /// <summary>Tabla PP_Modelo_Coeficientes (se reemplaza en cada ajuste) con los coeficientes y su lectura.</summary>
         public static Task<string> WriteCoefficientsAsync(PoissonFitSummary s) =>
