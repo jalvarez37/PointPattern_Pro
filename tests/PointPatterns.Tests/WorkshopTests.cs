@@ -389,10 +389,14 @@ public class WorkshopTests
         var m = PoissonModel.Fit(x, spec, new Dictionary<string, Covariate> { ["elev"] = new FunctionCovariate("elev", Z) });
         var ms = PoissonModel.Fit(x.Scaled(f), spec,
             new Dictionary<string, Covariate> { ["elev"] = new FunctionCovariate("elev", u => Z(new Point2D(u.X / f, u.Y / f))) });
-        Tol.Close(m.Beta[0] - 2 * Math.Log(f), ms.Beta[0], 1e-7, "β₀");
-        Tol.Close(m.Beta[1], ms.Beta[1], 1e-6, "elev");
-        Tol.Close(m.Beta[2] / f, ms.Beta[2], 1e-6, "x");
-        Tol.Close(m.Beta[3] / f, ms.Beta[3], 1e-6, "y");
+        // En coordenadas originales (las del ajuste están centradas y reescaladas, y no cambian con la unidad).
+        var b = m.OriginalCoordinateCoefficients().Beta;
+        var bs = ms.OriginalCoordinateCoefficients().Beta;
+        Tol.Close(b[0] - 2 * Math.Log(f), bs[0], 1e-7, "β₀");
+        Tol.Close(b[1], bs[1], 1e-6, "elev");
+        Tol.Close(b[2] / f, bs[2], 1e-6, "x");
+        Tol.Close(b[3] / f, bs[3], 1e-6, "y");
+        Tol.Close(m.Beta[2], ms.Beta[2], 1e-6, "x centrada");
         Tol.Close(m.Summary.LogLikelihood - x.Count * 2 * Math.Log(f), ms.Summary.LogLikelihood, 1e-9, "logL");
 
         // ANN en km y ρ̂ en puntos por km²

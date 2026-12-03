@@ -87,7 +87,7 @@ public sealed class GibbsModel : IPointProcessModel
                                    int[]? typeCounts, double? borderDistance, CancellationToken cancel)
     {
         covariates ??= new Dictionary<string, Covariate>();
-        var design = new Design(trend, covariates, trend.Multitype ? inter.TypeNames : null);
+        var design = new Design(trend, covariates, trend.Multitype ? inter.TypeNames : null, TrendFrame.For(window));
         int nq = q.Count, pt = design.P, pi = inter.Dim, p = pt + pi;
         double rbord = borderDistance ?? inter.Reach;
         if (rbord < 0) throw new ArgumentException("La distancia de la corrección de borde no puede ser negativa.");
@@ -167,20 +167,17 @@ public sealed class GibbsModel : IPointProcessModel
         // Varianza de Coeurjolly y Rubak (con la forma de vcov.ppm de spatstat, fine = FALSE).
         var (cov, penalty) = Variance(q, data, marks, design, inter, beta, free, rows, used, config, cancel);
 
-        var coefs = new CoefficientEstimate[p];
         var covFull = new double[p][];
         for (int c = 0; c < p; c++) covFull[c] = Enumerable.Repeat(double.NaN, p).ToArray();
         for (int a = 0; a < pf; a++)
             for (int b = 0; b < pf; b++) covFull[free[a]][free[b]] = cov[a, b];
-        for (int c = 0; c < p; c++)
+        var groups = Enumerable.Range(0, p).Select(c => c < pt ? design.Columns[c].Group : GibbsInteractionGroup).ToArray();
+        var coefs = PoissonModel.Estimates(names, groups, beta, covFull);
+        CoefficientEstimate[]? original = null;
+        if (design.Frame != null)
         {
-            double se = Math.Sqrt(Math.Max(covFull[c][c], 0));
-            if (double.IsNegativeInfinity(beta[c])) se = double.NaN;
-            double zv = beta[c] / se;
-            double pv = double.IsFinite(zv) ? 2 * SpecialFunctions.NormalCdf(-Math.Abs(zv)) : double.NaN;
-            string group = c < pt ? design.Columns[c].Group : GibbsInteractionGroup;
-            coefs[c] = new CoefficientEstimate(names[c], group, beta[c], se, zv, pv,
-                                               beta[c] - 1.959963984540054 * se, beta[c] + 1.959963984540054 * se);
+            var (b0, c0) = design.ToOriginal(beta, covFull);
+            original = PoissonModel.Estimates(names, groups, b0, c0);
         }
 
         double raw = 0;
@@ -219,6 +216,8 @@ public sealed class GibbsModel : IPointProcessModel
             Types = trend.Multitype ? inter.TypeNames : null,
             TypeCounts = trend.Multitype ? typeCounts : null,
             CovariateDescriptions = design.Covariates.Select(c => $"{c.Name}: {c.Description}").ToArray(),
+            TrendFrame = design.Frame,
+            OriginalCoefficients = original,
             MaxStandardizedCoefficient = maxStd,
             RawResidualTotal = raw,
             AicPenalty = penalty,

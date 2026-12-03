@@ -324,7 +324,8 @@ namespace PointPattern_Pro.UI
             var inv = CultureInfo.InvariantCulture;
             string summary = r.gibbs != null
                 ? $"{label}: logPL = {r.gibbs.Summary.LogLikelihood.ToString("G8", inv)}, AIC = {r.gibbs.Summary.Aic.ToString("G8", inv)}, " +
-                  string.Join(", ", r.gibbs.Summary.Coefficients.Select(c => $"{c.Name} = {c.Estimate.ToString("G6", inv)} (EE {c.StdError.ToString("G3", inv)})"))
+                  string.Join(", ", r.gibbs.Summary.Coefficients.Select(c => $"{c.Name} = {c.Estimate.ToString("G6", inv)} (EE {c.StdError.ToString("G3", inv)})")) +
+                  TrendFrameLog(r.gibbs.Summary)
                 : $"{label}: " + string.Join(", ", r.cox.Summary.ParameterNames.Zip(r.cox.Summary.Parameters, (n, v) => $"{n} = {v.ToString("G6", inv)}")) +
                   $", contraste {r.cox.Summary.Contrast.ToString("G6", inv)}";
             summary += (r.env == null ? "" : $"; envolvente {envFn} {nsim} sim., semilla {_modelRunSeed}")
