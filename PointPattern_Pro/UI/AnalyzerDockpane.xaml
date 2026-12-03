@@ -735,8 +735,22 @@
                         <TextBlock Margin="0,2,0,0" Text="{Binding SimModelHelp}" TextWrapping="Wrap" FontSize="11"/>
                         <Button Style="{StaticResource RunButton}" Margin="0,4,0,0" Content="Usar los parámetros del último modelo ajustado"
                                 Command="{Binding UseFittedParametersCommand}"/>
-                        <TextBlock Margin="0,4,0,0" Text="{Binding FittedParamsText}" TextWrapping="Wrap" FontSize="11"
-                                   Visibility="{Binding HasFittedParamsText, Converter={StaticResource BoolToVis}}"/>
+                        <Border Margin="0,4,0,0" Padding="6,4" BorderThickness="1" CornerRadius="2"
+                                Visibility="{Binding HasFittedParamsText, Converter={StaticResource BoolToVis}}">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="BorderBrush" Value="#8038A800"/>
+                                    <Setter Property="Background" Value="#1838A800"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding FittedParamsIsWarning}" Value="True">
+                                            <Setter Property="BorderBrush" Value="#C0E07B00"/>
+                                            <Setter Property="Background" Value="#20E07B00"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <TextBlock Text="{Binding FittedParamsText}" TextWrapping="Wrap"/>
+                        </Border>
                         <TextBlock Margin="0,6,0,0" Text="Parámetros (en las unidades del informe, pestaña Datos)" FontWeight="SemiBold"/>
                         <StackPanel Visibility="{Binding SimNeedsRaster, Converter={StaticResource BoolToVis}}">
                             <TextBlock Text="Ráster de la intensidad (valores ≥ 0, p. ej. población)"/>

@@ -135,6 +135,9 @@ namespace PointPattern_Pro.UI
             }
         }
         public bool HasFittedParamsText => FittedParamsText.Length > 0;
+        private bool _fittedParamsIsWarning;
+        /// <summary>Verdadero cuando no se cargó nada: el recuadro se muestra en naranja en lugar de verde.</summary>
+        public bool FittedParamsIsWarning { get => _fittedParamsIsWarning; set => SetProperty(ref _fittedParamsIsWarning, value); }
 
         private const string HistoryUseFitted = "Simulación: usar parámetros del último modelo";
 
@@ -147,6 +150,7 @@ namespace PointPattern_Pro.UI
             var model = _lastProcess;
             if (model == null)
             {
+                FittedParamsIsWarning = true;
                 FittedParamsText = "No se cargó nada: no hay un modelo ajustado en esta sesión de ArcGIS Pro (los modelos guardados en el proyecto "
                                    + "no se pueden reutilizar al reabrirlo). Ajuste un modelo en la pestaña Modelos y vuelva a pulsar el botón.";
                 Status = "No hay un modelo ajustado en esta sesión.";
@@ -158,8 +162,10 @@ namespace PointPattern_Pro.UI
             string u = string.IsNullOrEmpty(unit) ? "" : " " + unit;
             string u2 = string.IsNullOrEmpty(unit) ? " por unidad²" : $" por {unit}²";
             string source = $"«{model.Name}», {model.Formula}" + (_lastModelData?.PointLayerName is string layer ? $" (capa {layer})" : "");
-            // Parámetros cargados: (etiqueta para la pantalla, valor). El log usa formato invariante.
+            // Parámetros cargados: (etiqueta, valor, unidad). Con covariables solo se copian los parámetros que no
+            // dependen del lugar (interacción o cúmulo); la intensidad varía en el espacio y queda sin tocar.
             var loaded = new List<(string Label, double Value, string Suffix)>();
+            string notLoaded = null;
             ParametricModel target;
             switch (model)
             {
@@ -167,7 +173,7 @@ namespace PointPattern_Pro.UI
                     target = ParametricModel.Poisson;
                     loaded.Add(("λ", Math.Exp(pm.Beta[0]), u2));
                     break;
-                case GibbsModel g when g.IsStationary && !g.IsMultitype:
+                case GibbsModel g when !g.IsMultitype:
                     var inter = g.Interaction;
                     target = inter.Kind switch
                     {
@@ -176,14 +182,16 @@ namespace PointPattern_Pro.UI
                         GibbsKind.StraussHardCore => ParametricModel.StraussHardCore,
                         _ => ParametricModel.Geyer,
                     };
-                    loaded.Add(("β", Math.Exp(g.Beta[0]), u2));
+                    if (g.IsStationary) loaded.Add(("β", Math.Exp(g.Beta[0]), u2));
+                    else notLoaded = "β (depende de las covariables)";
                     if (inter.Dim > 0) loaded.Add(("γ", g.Gamma[0], ""));
                     if (inter.Kind != GibbsKind.HardCore) loaded.Add(("r", inter.RadiusFor(0, 0), u));
                     if (inter.Kind is GibbsKind.HardCore or GibbsKind.StraussHardCore) loaded.Add(("h", inter.HardCoreFor(0, 0), u));
                     if (inter.Kind == GibbsKind.Geyer) loaded.Add(("saturación", inter.Saturation, ""));
                     break;
-                case ClusterModel cm when cm.Trend == null:
+                case ClusterModel cm:
                     var s = cm.Summary;
+                    bool trend = cm.Trend != null;
                     target = s.Kind switch
                     {
                         ClusterKind.Thomas => ParametricModel.Thomas,
@@ -192,24 +200,30 @@ namespace PointPattern_Pro.UI
                     };
                     if (s.Kind == ClusterKind.Lgcp)
                     {
-                        loaded.Add(("λ", s.Lambda, u2));
+                        if (trend) notLoaded = "λ (depende de las covariables)";
+                        else loaded.Add(("λ", s.Lambda, u2));
                         loaded.Add(("σ²", s.Sigma2!.Value, ""));
                         loaded.Add(("α", s.Scale, u));
                     }
                     else
                     {
-                        loaded.Add(("κ", s.Kappa!.Value, u2));
-                        loaded.Add(("μ", s.Mu, ""));
+                        if (trend) notLoaded = "κ y μ (la intensidad depende de las covariables)";
+                        else
+                        {
+                            loaded.Add(("κ", s.Kappa!.Value, u2));
+                            loaded.Add(("μ", s.Mu, ""));
+                        }
                         loaded.Add((s.Kind == ClusterKind.Thomas ? "σ" : "R", s.Scale, u));
                     }
                     break;
                 default:
                     string why = model.IsMultitype
                         ? "tiene tipos (marcas)"
-                        : "tiene covariables o tendencia (su intensidad cambia en el espacio)";
-                    FittedParamsText = $"No se cargó nada: el último modelo, {source}, {why}, y aquí solo se pueden escribir modelos "
-                                       + "estacionarios sin marcas. Para simularlo tal cual, elija «Qué simular: El último modelo ajustado (pestaña Modelos)».";
-                    Status = "El último modelo no es estacionario sin marcas: no se copiaron parámetros.";
+                        : "tiene covariables o tendencia: su intensidad cambia en el espacio y no hay otro parámetro que copiar";
+                    FittedParamsIsWarning = true;
+                    FittedParamsText = $"No se cargó nada: el último modelo, {source}, {why}. "
+                                       + "Para simularlo tal cual, elija «Qué simular: El último modelo ajustado (pestaña Modelos)».";
+                    Status = "El último modelo no se puede escribir como parámetros: no se copió nada.";
                     ActionLog.Warning(HistoryUseFitted, $"no compatible ({why}): {model.Name}, {model.Formula}; no se cargó nada");
                     return;
             }
@@ -232,12 +246,18 @@ namespace PointPattern_Pro.UI
                 }
             }
 
-            FittedParamsText = $"✓ Cargado a las {DateTime.Now:HH:mm} desde {source}.\n"
-                               + $"Modelo: {ParametricModelChoice.Name}.\n"
-                               + string.Join("; ", loaded.Select(p => $"{p.Label} = {F(p.Value)}{p.Suffix}")) + ".";
-            Status = $"Parámetros copiados de: {model.Name}.";
-            ActionLog.Info(HistoryUseFitted, $"{model.Name}, {model.Formula} → {target}: "
-                                             + string.Join(", ", loaded.Select(p => $"{p.Label} = {p.Value.ToString("G6", inv)}")));
+            string list = string.Join("; ", loaded.Select(p => $"{p.Label} = {F(p.Value)}{p.Suffix}")) + ".";
+            FittedParamsIsWarning = notLoaded != null;
+            FittedParamsText = notLoaded == null
+                ? $"✓ Cargado a las {DateTime.Now:HH:mm} desde {source}.\nModelo: {ParametricModelChoice.Name}.\n{list}"
+                : $"⚠ Carga parcial a las {DateTime.Now:HH:mm} desde {source}.\nModelo: {ParametricModelChoice.Name}.\n"
+                  + $"Cargados: {list}\nNO cargado: {notLoaded}; el campo conserva el valor anterior y la simulación será estacionaria. "
+                  + "Para simular el modelo con sus covariables, elija «Qué simular: El último modelo ajustado (pestaña Modelos)».";
+            Status = notLoaded == null ? $"Parámetros copiados de: {model.Name}." : $"Carga parcial de: {model.Name} (falta {notLoaded}).";
+            string detail = $"{model.Name}, {model.Formula} → {target}: "
+                            + string.Join(", ", loaded.Select(p => $"{p.Label} = {p.Value.ToString("G6", inv)}"));
+            if (notLoaded == null) ActionLog.Info(HistoryUseFitted, detail);
+            else ActionLog.Warning(HistoryUseFitted, detail + $"; no cargado: {notLoaded}");
         }
 
         private ParametricSpec ReadParametricSpec()
