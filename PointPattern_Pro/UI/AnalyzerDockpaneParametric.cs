@@ -119,60 +119,125 @@ namespace PointPattern_Pro.UI
             set { if (value) SimUseWindowLayer = false; }
         }
 
-        public ICommand UseFittedParametersCommand => _useFittedParametersCommand ??= new RelayCommand(UseFittedParameters, () => _lastProcess != null);
+        // Siempre habilitado: sin modelo ajustado, el botón explica qué falta en lugar de quedar gris sin decir por qué.
+        public ICommand UseFittedParametersCommand => _useFittedParametersCommand ??= new RelayCommand(UseFittedParameters, () => true);
         private ICommand _useFittedParametersCommand;
 
-        /// <summary>Copia los parámetros del último modelo ajustado (estacionario, sin marcas) a los campos.</summary>
+        private string _fittedParamsText = "";
+        /// <summary>Qué cargó (o por qué no cargó) el botón «Usar los parámetros del último modelo ajustado»; se muestra bajo el botón.</summary>
+        public string FittedParamsText
+        {
+            get => _fittedParamsText;
+            set
+            {
+                SetProperty(ref _fittedParamsText, value ?? "");
+                NotifyPropertyChanged(nameof(HasFittedParamsText));
+            }
+        }
+        public bool HasFittedParamsText => FittedParamsText.Length > 0;
+
+        private const string HistoryUseFitted = "Simulación: usar parámetros del último modelo";
+
+        /// <summary>Copia los parámetros del último modelo ajustado (estacionario, sin marcas) a los campos y dice cuáles copió.</summary>
         private void UseFittedParameters()
         {
-            string F(double v) => v.ToString("G6", CultureInfo.CurrentCulture);
-            switch (_lastProcess)
+            var c = CultureInfo.CurrentCulture;
+            var inv = CultureInfo.InvariantCulture;
+            string F(double v) => v.ToString("G6", c);
+            var model = _lastProcess;
+            if (model == null)
+            {
+                FittedParamsText = "No se cargó nada: no hay un modelo ajustado en esta sesión de ArcGIS Pro (los modelos guardados en el proyecto "
+                                   + "no se pueden reutilizar al reabrirlo). Ajuste un modelo en la pestaña Modelos y vuelva a pulsar el botón.";
+                Status = "No hay un modelo ajustado en esta sesión.";
+                ActionLog.Warning(HistoryUseFitted, "sin modelo ajustado en la sesión; no se cargó nada");
+                return;
+            }
+
+            string unit = _lastModelData?.Unit;
+            string u = string.IsNullOrEmpty(unit) ? "" : " " + unit;
+            string u2 = string.IsNullOrEmpty(unit) ? " por unidad²" : $" por {unit}²";
+            string source = $"«{model.Name}», {model.Formula}" + (_lastModelData?.PointLayerName is string layer ? $" (capa {layer})" : "");
+            // Parámetros cargados: (etiqueta para la pantalla, valor). El log usa formato invariante.
+            var loaded = new List<(string Label, double Value, string Suffix)>();
+            ParametricModel target;
+            switch (model)
             {
                 case PoissonModel pm when pm.Spec.IsHomogeneous && !pm.IsMultitype:
-                    ParametricModelChoice = ParametricModels.First(c => c.Value == ParametricModel.Poisson);
-                    SimIntensity = F(Math.Exp(pm.Beta[0]));
+                    target = ParametricModel.Poisson;
+                    loaded.Add(("λ", Math.Exp(pm.Beta[0]), u2));
                     break;
                 case GibbsModel g when g.IsStationary && !g.IsMultitype:
                     var inter = g.Interaction;
-                    var kind = inter.Kind switch
+                    target = inter.Kind switch
                     {
                         GibbsKind.Strauss => ParametricModel.Strauss,
                         GibbsKind.HardCore => ParametricModel.HardCore,
                         GibbsKind.StraussHardCore => ParametricModel.StraussHardCore,
                         _ => ParametricModel.Geyer,
                     };
-                    ParametricModelChoice = ParametricModels.First(c => c.Value == kind);
-                    SimIntensity = F(Math.Exp(g.Beta[0]));
-                    if (inter.Dim > 0) SimGamma = F(g.Gamma[0]);
-                    if (inter.Kind != GibbsKind.HardCore) SimR = F(inter.RadiusFor(0, 0));
-                    if (inter.Kind is GibbsKind.HardCore or GibbsKind.StraussHardCore) SimHardCore = F(inter.HardCoreFor(0, 0));
-                    if (inter.Kind == GibbsKind.Geyer) SimSaturation = F(inter.Saturation);
+                    loaded.Add(("β", Math.Exp(g.Beta[0]), u2));
+                    if (inter.Dim > 0) loaded.Add(("γ", g.Gamma[0], ""));
+                    if (inter.Kind != GibbsKind.HardCore) loaded.Add(("r", inter.RadiusFor(0, 0), u));
+                    if (inter.Kind is GibbsKind.HardCore or GibbsKind.StraussHardCore) loaded.Add(("h", inter.HardCoreFor(0, 0), u));
+                    if (inter.Kind == GibbsKind.Geyer) loaded.Add(("saturación", inter.Saturation, ""));
                     break;
-                case ClusterModel c when c.Trend == null:
-                    var s = c.Summary;
-                    ParametricModelChoice = ParametricModels.First(x => x.Value == (s.Kind switch
+                case ClusterModel cm when cm.Trend == null:
+                    var s = cm.Summary;
+                    target = s.Kind switch
                     {
                         ClusterKind.Thomas => ParametricModel.Thomas,
                         ClusterKind.MaternCluster => ParametricModel.Matern,
                         _ => ParametricModel.Lgcp,
-                    }));
-                    SimScale = F(s.Scale);
+                    };
                     if (s.Kind == ClusterKind.Lgcp)
                     {
-                        SimIntensity = F(s.Lambda);
-                        SimSigma2 = F(s.Sigma2!.Value);
+                        loaded.Add(("λ", s.Lambda, u2));
+                        loaded.Add(("σ²", s.Sigma2!.Value, ""));
+                        loaded.Add(("α", s.Scale, u));
                     }
                     else
                     {
-                        SimKappa = F(s.Kappa!.Value);
-                        SimMu = F(s.Mu);
+                        loaded.Add(("κ", s.Kappa!.Value, u2));
+                        loaded.Add(("μ", s.Mu, ""));
+                        loaded.Add((s.Kind == ClusterKind.Thomas ? "σ" : "R", s.Scale, u));
                     }
                     break;
                 default:
-                    Status = "El último modelo tiene covariables o tipos: solo se copian modelos estacionarios sin marcas.";
+                    string why = model.IsMultitype
+                        ? "tiene tipos (marcas)"
+                        : "tiene covariables o tendencia (su intensidad cambia en el espacio)";
+                    FittedParamsText = $"No se cargó nada: el último modelo, {source}, {why}, y aquí solo se pueden escribir modelos "
+                                       + "estacionarios sin marcas. Para simularlo tal cual, elija «Qué simular: El último modelo ajustado (pestaña Modelos)».";
+                    Status = "El último modelo no es estacionario sin marcas: no se copiaron parámetros.";
+                    ActionLog.Warning(HistoryUseFitted, $"no compatible ({why}): {model.Name}, {model.Formula}; no se cargó nada");
                     return;
             }
-            Status = $"Parámetros copiados de: {_lastProcess.Name}.";
+
+            ParametricModelChoice = ParametricModels.First(x => x.Value == target);
+            foreach (var (label, value, _) in loaded)
+            {
+                string v = F(value);
+                switch (label)
+                {
+                    case "λ" or "β": SimIntensity = v; break;
+                    case "γ": SimGamma = v; break;
+                    case "r": SimR = v; break;
+                    case "h": SimHardCore = v; break;
+                    case "saturación": SimSaturation = v; break;
+                    case "κ": SimKappa = v; break;
+                    case "μ": SimMu = v; break;
+                    case "σ²": SimSigma2 = v; break;
+                    default: SimScale = v; break; // σ, R o α
+                }
+            }
+
+            FittedParamsText = $"✓ Cargado a las {DateTime.Now:HH:mm} desde {source}.\n"
+                               + $"Modelo: {ParametricModelChoice.Name}.\n"
+                               + string.Join("; ", loaded.Select(p => $"{p.Label} = {F(p.Value)}{p.Suffix}")) + ".";
+            Status = $"Parámetros copiados de: {model.Name}.";
+            ActionLog.Info(HistoryUseFitted, $"{model.Name}, {model.Formula} → {target}: "
+                                             + string.Join(", ", loaded.Select(p => $"{p.Label} = {p.Value.ToString("G6", inv)}")));
         }
 
         private ParametricSpec ReadParametricSpec()

@@ -735,6 +735,8 @@
                         <TextBlock Margin="0,2,0,0" Text="{Binding SimModelHelp}" TextWrapping="Wrap" FontSize="11"/>
                         <Button Style="{StaticResource RunButton}" Margin="0,4,0,0" Content="Usar los parámetros del último modelo ajustado"
                                 Command="{Binding UseFittedParametersCommand}"/>
+                        <TextBlock Margin="0,4,0,0" Text="{Binding FittedParamsText}" TextWrapping="Wrap" FontSize="11"
+                                   Visibility="{Binding HasFittedParamsText, Converter={StaticResource BoolToVis}}"/>
                         <TextBlock Margin="0,6,0,0" Text="Parámetros (en las unidades del informe, pestaña Datos)" FontWeight="SemiBold"/>
                         <StackPanel Visibility="{Binding SimNeedsRaster, Converter={StaticResource BoolToVis}}">
                             <TextBlock Text="Ráster de la intensidad (valores ≥ 0, p. ej. población)"/>
