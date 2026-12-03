@@ -74,16 +74,47 @@ public static class WorkshopReport
         int imax = Array.IndexOf(r.Rho, r.Rho.Max());
         sb.AppendLine();
         sb.AppendLine($"  ρ̂ máxima: {N(r.Rho[imax])} en z = {N(r.Z[imax])}.");
-        var above = Enumerable.Range(0, r.Z.Length).Where(i => r.Lower[i] > r.Average).ToList();
-        var below = Enumerable.Range(0, r.Z.Length).Where(i => r.Upper[i] < r.Average).ToList();
-        if (above.Count > 0)
-            sb.AppendLine($"  Más puntos que el promedio (la banda queda sobre la media) para z entre {N(r.Z[above.First()])} y {N(r.Z[above.Last()])}.");
-        if (below.Count > 0)
-            sb.AppendLine($"  Menos puntos que el promedio para z entre {N(r.Z[below.First()])} y {N(r.Z[below.Last()])}.");
-        sb.AppendLine(above.Count == 0 && below.Count == 0
-            ? "  → La banda contiene a la intensidad media en todo el rango: no hay evidencia de que la densidad dependa de z."
-            : "  → La densidad de puntos cambia con z: la covariable es candidata para un modelo de Poisson inhomogéneo (pestaña Modelos).");
-        sb.AppendLine("  Cuidado en los extremos de z: allí hay pocos píxeles y la estimación es inestable (banda ancha).");
+
+        // La decisión la toman los tests: la banda es puntual y, recorrida en cientos de valores de z, casi siempre sale
+        // de la media en algún tramo aunque z no tenga efecto (sobre todo en los extremos, con pocos píxeles).
+        var t = r.Test;
+        double alpha = 1 - r.Confidence;
+        sb.AppendLine();
+        sb.AppendLine("  ¿La intensidad depende de z? (hipótesis nula: CSR, los puntos no «prefieren» ningún valor de z)");
+        sb.AppendLine($"    z media en los puntos = {N(t.MeanAtPoints)}; en la ventana = {N(t.MeanInWindow)}.");
+        sb.AppendLine($"    Kolmogorov-Smirnov espacial (cdf.test): D = {N(t.KsStatistic, "0.0000")}, p = {P(t.KsPValue)}" +
+                      (t.KsExact ? " (exacto)." : t.Ties ? " (asintótico; hay valores de z repetidos, p aproximado)." : " (asintótico)."));
+        sb.AppendLine($"    Z₁ de Berman (berman.test): Z₁ = {N(t.BermanZ1, "0.00")}, p = {P(t.BermanPValue)}" +
+                      (t.BermanZ1 > 0 ? " (los puntos tienden a valores altos de z)." : " (los puntos tienden a valores bajos de z)."));
+        bool ks = t.KsPValue <= alpha, berman = t.BermanPValue <= alpha;
+        sb.AppendLine(ks
+            ? $"  → Hay evidencia de que la densidad de puntos depende de z (KS, p ≤ {N(alpha, "0.###")}): la covariable es candidata para un " +
+              "modelo de Poisson inhomogéneo (pestaña Modelos)." +
+              (!berman ? " Z₁ no rechaza: la relación puede no ser monótona; pruebe también una forma cuadrática." : "")
+            : berman
+            ? $"  → Indicio débil: Z₁ sugiere una tendencia monótona (p ≤ {N(alpha, "0.###")}), pero KS no la confirma. Si la incluye en un " +
+              "modelo, compruebe su aporte con el test de razón de verosimilitud."
+            : $"  → No hay evidencia de que la densidad dependa de z (p > {N(alpha, "0.###")}): no es candidata, salvo que haya razones " +
+              "de fondo para incluirla.");
+        sb.AppendLine("    Los tests suponen puntos independientes: si el patrón está agregado (K o L sobre la envolvente), los p salen " +
+                      "demasiado chicos. Confirme en la pestaña Modelos (test de razón de verosimilitud, AIC y envolventes del modelo).");
+
+        // Descripción de la curva, solo en el rango central de z (2,5 %–97,5 % de la ventana).
+        var core = Enumerable.Range(0, r.Z.Length).Where(i => r.Z[i] >= r.CoreLow && r.Z[i] <= r.CoreHigh).ToList();
+        var above = core.Where(i => r.Lower[i] > r.Average).ToList();
+        var below = core.Where(i => r.Upper[i] < r.Average).ToList();
+        if (ks)
+        {
+            if (above.Count > 0)
+                sb.AppendLine($"  Más puntos que el promedio (la banda queda sobre la media) para z entre {N(r.Z[above.First()])} y {N(r.Z[above.Last()])}.");
+            if (below.Count > 0)
+                sb.AppendLine($"  Menos puntos que el promedio para z entre {N(r.Z[below.First()])} y {N(r.Z[below.Last()])}.");
+        }
+        else if (above.Count > 0 || below.Count > 0)
+            sb.AppendLine("  La banda puntual sale de la media en algún tramo, pero sin respaldo de los tests eso es lo esperable por azar " +
+                          "al mirar muchos valores de z a la vez.");
+        sb.AppendLine($"  Cuidado fuera de z ∈ [{N(r.CoreLow)}; {N(r.CoreHigh)}] (el 95 % central de la ventana): allí hay pocos píxeles " +
+                      "y la estimación es inestable (banda ancha).");
         return sb.ToString();
     }
 

@@ -38,6 +38,15 @@ public sealed record RhohatResult
     public required double[] AtPoints { get; init; }
     /// <summary>Cuantos píxeles (o celdas) describen la distribución de z en la ventana.</summary>
     public required int ReferenceCells { get; init; }
+    /// <summary>
+    /// Tests KS y Z₁ de Berman de que ρ no depende de z (bajo CSR). Es lo que decide si la covariable es candidata:
+    /// la banda de confianza es puntual y, evaluada en cientos de valores de z, casi siempre se aparta de la media en
+    /// algún tramo por puro azar.
+    /// </summary>
+    public required CovariateTestResult Test { get; init; }
+    /// <summary>Cuantiles 2,5 % y 97,5 % de z en la ventana: fuera de ese rango hay pocos píxeles y ρ̂ es inestable.</summary>
+    public required double CoreLow { get; init; }
+    public required double CoreHigh { get; init; }
 
     /// <summary>ρ̂ interpolado linealmente en z (constante fuera del rango).</summary>
     public double At(double z) => BinnedDensity.Approx(Z, Rho, z);
@@ -176,6 +185,8 @@ public static class Rhohat
             }
         }
         var sd = vvv.Select(Math.Sqrt).ToArray();
+        var zs = (double[])zvalues.Clone();
+        Array.Sort(zs);
         return new RhohatResult
         {
             Method = method,
@@ -193,7 +204,19 @@ public static class Rhohat
             Area = area,
             AtPoints = zx,
             ReferenceCells = zvalues.Length,
+            Test = CovariateTest.Compute(zx, zvalues),
+            CoreLow = Quantile(zs, 0.025),
+            CoreHigh = Quantile(zs, 0.975),
         };
+    }
+
+    /// <summary>Cuantil de tipo 7 (el de quantile() de R) de un arreglo ordenado.</summary>
+    private static double Quantile(double[] sorted, double p)
+    {
+        double h = (sorted.Length - 1) * p;
+        int lo = (int)Math.Floor(h);
+        int hi = Math.Min(lo + 1, sorted.Length - 1);
+        return sorted[lo] + (h - lo) * (sorted[hi] - sorted[lo]);
     }
 
     /// <summary>
