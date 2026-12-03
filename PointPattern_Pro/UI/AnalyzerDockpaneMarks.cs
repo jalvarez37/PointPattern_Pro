@@ -317,6 +317,10 @@ namespace PointPattern_Pro.UI
             throw new FormatException("La semilla debe ser un número entero.");
         }
 
+        /// <summary>Semilla para el log y el historial: la de la corrida si ya se sorteó; si no, la escrita en el campo, o «al azar» si está vacío.</summary>
+        private static string SeedText(int? run, string field) =>
+            run?.ToString(CultureInfo.InvariantCulture) ?? (string.IsNullOrWhiteSpace(field) ? "al azar" : field.Trim());
+
         private int? _markRunSeed;
 
         private async Task<(LoadedPattern Data, MarkedPattern X)> LoadMarkedAsync()
@@ -373,6 +377,7 @@ namespace PointPattern_Pro.UI
             string history = IsCrossAnalysis ? HistoryMarkCross : HistoryMarkRisk;
             try
             {
+                _markRunSeed = null; // se sortea más adelante; no mostrar la de la corrida anterior
                 ActionLog.Info(history + ": inicio", DescribeParameters(history));
                 if (IsCrossAnalysis) await RunCrossAsync(token);
                 else await RunRiskAsync(token);
@@ -614,7 +619,7 @@ namespace PointPattern_Pro.UI
                 {
                     parts.Add($"envolvente: {MarkEnvelopeType.Name}, {MarkSimulations} simulaciones, modelo nulo: {MarkNullModel.Name}"
                               + (IsIndependentCsr ? (MarkFixedCount ? ", n fijo" : ", Poisson") : "")
-                              + $", semilla {(_markRunSeed?.ToString(CultureInfo.InvariantCulture) ?? MarkSeed)}");
+                              + $", semilla {SeedText(_markRunSeed, MarkSeed)}");
                     parts.Add("tests DCLF y MAD: " + (MarkGlobalTests ? "sí" : "no") + ", alternativa: " + MarkAlternative.Name);
                 }
                 else parts.Add("sin envolventes");
@@ -626,7 +631,7 @@ namespace PointPattern_Pro.UI
                 parts.Add("celda: " + (string.IsNullOrWhiteSpace(RiskCellSize) ? "automática" : RiskCellSize));
                 parts.Add("superficies: " + (RiskSurfaces ? "sí" : "no"));
                 parts.Add(RiskSegregationTest
-                    ? $"test de segregación: {RiskSimulations} simulaciones, semilla {(_markRunSeed?.ToString(CultureInfo.InvariantCulture) ?? MarkSeed)}"
+                    ? $"test de segregación: {RiskSimulations} simulaciones, semilla {SeedText(_markRunSeed, MarkSeed)}"
                     : "sin test de segregación");
             }
             return string.Join("; ", parts);

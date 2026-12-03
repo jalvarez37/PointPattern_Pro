@@ -501,6 +501,8 @@ namespace PointPattern_Pro.UI
             };
             try
             {
+                // La semilla de la corrida anterior no debe aparecer en el «inicio» de esta: se sortea más adelante.
+                _modelRunSeed = null;
                 ActionLog.Info(history + ": inicio", DescribeParameters(history));
                 switch (analysis)
                 {
@@ -905,13 +907,13 @@ namespace PointPattern_Pro.UI
                 parts.Add("variable al acecho: " + (ModelLurking ? ModelLurkingCovariate : "no"));
                 parts.Add("gráfico de efecto: " + (ModelEffect ? ModelEffectCovariate ?? "(ninguna)" : "no"));
                 parts.Add(ModelEnvelope
-                    ? $"envolvente del modelo con {ModelEnvelopeFunctionChoice.Name}: {ModelEnvelopeType.Name}, {ModelEnvelopeSimulations} simulaciones, semilla {(_modelRunSeed?.ToString(CultureInfo.InvariantCulture) ?? ModelSeed)}, tests {(ModelGlobalTests ? "sí" : "no")}"
+                    ? $"envolvente del modelo con {ModelEnvelopeFunctionChoice.Name}: {ModelEnvelopeType.Name}, {ModelEnvelopeSimulations} simulaciones, semilla {SeedText(_modelRunSeed, ModelSeed)}, tests {(ModelGlobalTests ? "sí" : "no")}"
                     : "sin envolvente");
             }
             else if (analysis == HistoryModelSimulate)
             {
                 parts.Add($"modelo: {(_lastProcess != null ? _lastProcess.Name + " " + _lastProcess.Formula : "(ninguno)")}");
-                parts.Add($"patrones: {ModelSimulations}, semilla {(_modelRunSeed?.ToString(CultureInfo.InvariantCulture) ?? ModelSeed)}");
+                parts.Add($"patrones: {ModelSimulations}, semilla {SeedText(_modelRunSeed, ModelSeed)}");
             }
             else if (analysis == HistoryParametric) parts.Add(DescribeParametric());
             else parts.Add($"{_fittedModels.Count} modelos en la lista");

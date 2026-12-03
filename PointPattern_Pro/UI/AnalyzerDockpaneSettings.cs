@@ -266,7 +266,7 @@ namespace PointPattern_Pro.UI
                     parts.Add("curva ANN(k): " + (AnnCurveEnabled ? $"k hasta {AnnMaxK}" + (AnnSaveTable ? ", tabla PP_ANN_k" : "") : "no"));
                     parts.Add(McEnabled
                         ? $"test Monte Carlo: {McStatistic.Name}" + (McNeedsOrder ? $", k = {McOrder}" : "") + $", H0 {McNull.Name}"
-                          + (McNeedsRaster ? $" ({McRaster?.Name})" : "") + $", {McSimulations} simulaciones, semilla {(_mcRunSeed?.ToString(CultureInfo.InvariantCulture) ?? McSeed)}"
+                          + (McNeedsRaster ? $" ({McRaster?.Name})" : "") + $", {McSimulations} simulaciones, semilla {SeedText(_mcRunSeed, McSeed)}"
                         : "test Monte Carlo: no");
                     break;
                 case HistoryTessellation:
