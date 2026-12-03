@@ -503,8 +503,6 @@ namespace PointPattern_Pro.UI
             _modelRunSeed = null;
             try
             {
-                // La semilla de la corrida anterior no debe aparecer en el «inicio» de esta: se sortea más adelante.
-                _modelRunSeed = null;
                 ActionLog.Info(history + ": inicio", DescribeParameters(history));
                 switch (analysis)
                 {
@@ -758,6 +756,7 @@ namespace PointPattern_Pro.UI
             var inv = CultureInfo.InvariantCulture;
             string summary = $"{model.Summary.Formula}: logL = {model.Summary.LogLikelihood.ToString("G8", inv)}, AIC = {model.Summary.Aic.ToString("G8", inv)}, "
                              + string.Join(", ", model.Summary.Coefficients.Select(c => $"{c.Name} = {c.Estimate.ToString("G6", inv)} (EE {c.StdError.ToString("G3", inv)})"))
+                             + TrendFrameLog(model.Summary)
                              + (r.env == null ? "" : $"; envolvente {(envFn == ModelEnvelopeFunction.L ? "Linhom" : envFn.ToString())} {nsim} sim., semilla {_modelRunSeed}")
                              + (r.dclf == null ? "" : $", DCLF p = {r.dclf.PValue.ToString("G4", inv)}, MAD p = {r.mad.PValue.ToString("G4", inv)}")
                              + (outputs.Count == 0 ? "" : "; salidas " + string.Join(", ", outputs));
@@ -766,6 +765,18 @@ namespace PointPattern_Pro.UI
         }
 
         private static string N(double v) => v.ToString("G4", CultureInfo.CurrentCulture);
+
+        /// <summary>Coordenadas de la tendencia en x, y y coeficientes en X, Y originales, para el registro.</summary>
+        internal static string TrendFrameLog(PoissonFitSummary s)
+        {
+            if (s.TrendFrame is not { } f) return "";
+            var inv = CultureInfo.InvariantCulture;
+            string text = $"; tendencia con x = (X - {f.X0.ToString("R", inv)}) / {f.Scale.ToString("R", inv)}, y = (Y - {f.Y0.ToString("R", inv)}) / {f.Scale.ToString("R", inv)}";
+            if (s.OriginalCoefficients is { } o)
+                text += "; en coordenadas originales: " + string.Join(", ", o.Where((c, i) => c.Estimate != s.Coefficients[i].Estimate)
+                                                                                .Select(c => $"{c.Name} = {c.Estimate.ToString("G8", inv)}"));
+            return text;
+        }
 
         private static string RasterName(string prefix, string type, HashSet<string> used)
         {

@@ -55,6 +55,13 @@ public sealed record PoissonFitSummary
     public string[]? Types { get; init; }
     public int[]? TypeCounts { get; init; }
     public required string[] CovariateDescriptions { get; init; }
+    /// <summary>
+    /// Coordenadas en que entran x, y en la tendencia (null sin tendencia). Los coeficientes de x, y y el intercepto
+    /// están en ese sistema; <see cref="OriginalCoefficients"/> los da en coordenadas originales, como spatstat.
+    /// </summary>
+    public TrendFrame? TrendFrame { get; init; }
+    /// <summary>Coeficientes en coordenadas originales (null sin tendencia, porque coinciden con <see cref="Coefficients"/>).</summary>
+    public CoefficientEstimate[]? OriginalCoefficients { get; init; }
     /// <summary>Mayor coeficiente estandarizado (|β|·desvío de la columna): valores enormes indican separación o un modelo degenerado.</summary>
     public double MaxStandardizedCoefficient { get; init; }
     public double RawResidualTotal { get; init; }
@@ -99,7 +106,10 @@ public sealed class PoissonModel : IPointProcessModel
 
     internal Design Design { get; }
     public Quadrature Quadrature { get; }
-    /// <summary>Coeficientes β en la escala original de las covariables.</summary>
+    /// <summary>
+    /// Coeficientes β en la escala original de las covariables; los de la tendencia en x, y (y el intercepto) en las
+    /// coordenadas centradas y reescaladas de <see cref="PoissonFitSummary.TrendFrame"/>.
+    /// </summary>
     public double[] Beta { get; }
     internal double[,] CovarianceMatrix { get; }
     public PoissonFitSummary Summary { get; }
@@ -143,7 +153,7 @@ public sealed class PoissonModel : IPointProcessModel
                                    CancellationToken cancel = default)
     {
         covariates ??= new Dictionary<string, Covariate>();
-        var design = new Design(spec, covariates, spec.Multitype ? types : null);
+        var design = new Design(spec, covariates, spec.Multitype ? types : null, TrendFrame.For(window));
         int n = q.Count, p = design.P;
 
         // Filas del diseño en cada punto de cuadratura; se descartan las que tienen covariables sin valor.
@@ -190,16 +200,16 @@ public sealed class PoissonModel : IPointProcessModel
             }
         }
 
-        var coefs = new CoefficientEstimate[p];
-        for (int c = 0; c < p; c++)
-        {
-            double se = Math.Sqrt(Math.Max(cov[c, c], 0));
-            double zv = beta[c] / se;
-            double pv = 2 * SpecialFunctions.NormalCdf(-Math.Abs(zv));
-            coefs[c] = new CoefficientEstimate(design.Columns[c].Name, design.Columns[c].Group, beta[c], se, zv, pv,
-                                               beta[c] - 1.959963984540054 * se, beta[c] + 1.959963984540054 * se);
-        }
+        var names = design.Columns.Select(c => c.Name).ToArray();
+        var groups = design.Columns.Select(c => c.Group).ToArray();
         var covJagged = Enumerable.Range(0, p).Select(i => Enumerable.Range(0, p).Select(k => cov[i, k]).ToArray()).ToArray();
+        var coefs = Estimates(names, groups, beta, covJagged);
+        CoefficientEstimate[]? original = null;
+        if (design.Frame != null)
+        {
+            var (b0, c0) = design.ToOriginal(beta, covJagged);
+            original = Estimates(names, groups, b0, c0);
+        }
 
         var summary = new PoissonFitSummary
         {
@@ -220,12 +230,38 @@ public sealed class PoissonModel : IPointProcessModel
             Types = spec.Multitype ? types?.ToArray() : null,
             TypeCounts = spec.Multitype ? typeCounts?.ToArray() : null,
             CovariateDescriptions = design.Covariates.Select(c => $"{c.Name}: {c.Description}").ToArray(),
+            TrendFrame = design.Frame,
+            OriginalCoefficients = original,
             MaxStandardizedCoefficient = maxStd,
             RawResidualTotal = raw,
             PearsonResidualTotal = pearson,
         };
         return new PoissonModel(design, q, beta, cov, summary, used, rows, lambda, window, covariates);
     }
+
+    /// <summary>Estimaciones con test de Wald e IC al 95 % (EE NaN si el coeficiente está fijo en −∞).</summary>
+    internal static CoefficientEstimate[] Estimates(string[] names, string[] groups, double[] beta, double[][] cov)
+    {
+        var coefs = new CoefficientEstimate[beta.Length];
+        for (int c = 0; c < beta.Length; c++)
+        {
+            double se = Math.Sqrt(Math.Max(cov[c][c], 0));
+            if (double.IsNegativeInfinity(beta[c]) || double.IsNaN(cov[c][c])) se = double.NaN;
+            double zv = beta[c] / se;
+            double pv = double.IsFinite(zv) ? 2 * SpecialFunctions.NormalCdf(-Math.Abs(zv)) : double.NaN;
+            coefs[c] = new CoefficientEstimate(names[c], groups[c], beta[c], se, zv, pv,
+                                               beta[c] - 1.959963984540054 * se, beta[c] + 1.959963984540054 * se);
+        }
+        return coefs;
+    }
+
+    /// <summary>
+    /// Coeficientes y covarianza en coordenadas originales (como ppm de spatstat). Sin tendencia en x, y coinciden con
+    /// <see cref="Beta"/>; con tendencia, el ajuste usa x, y centradas y reescaladas (<see cref="TrendFrame"/>) y aquí se
+    /// pasan a la base de X, Y.
+    /// </summary>
+    public (double[] Beta, double[][] Cov) OriginalCoordinateCoefficients() =>
+        Design.ToOriginal(Beta, Summary.Covariance);
 
     private static double Dot(double[] a, double[] b)
     {

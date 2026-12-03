@@ -17,15 +17,18 @@ public class ModelTests
 
     private static void MatchFit(ModelFixture.FitData e, PoissonModel m, double tol, bool checkNames = true)
     {
+        // spatstat no centra x, y: se compara en coordenadas originales.
         var s = m.Summary;
+        var coefs = s.OriginalCoefficients ?? s.Coefficients;
+        var (_, vcov) = m.OriginalCoordinateCoefficients();
         Assert.Equal(e.Coef.Length, s.Parameters);
         for (int c = 0; c < e.Coef.Length; c++)
         {
-            if (checkNames && e.Names[c] != "log(lambda)") Assert.Equal(e.Names[c], s.Coefficients[c].Name);
-            Tol.Close(e.Coef[c], s.Coefficients[c].Estimate, tol, $"{e.Formula} coef {e.Names[c]}");
-            Tol.Close(e.Se[c], s.Coefficients[c].StdError, tol, $"{e.Formula} se {e.Names[c]}");
+            if (checkNames && e.Names[c] != "log(lambda)") Assert.Equal(e.Names[c], coefs[c].Name);
+            Tol.Close(e.Coef[c], coefs[c].Estimate, tol, $"{e.Formula} coef {e.Names[c]}");
+            Tol.Close(e.Se[c], coefs[c].StdError, tol, $"{e.Formula} se {e.Names[c]}");
             for (int k = 0; k < e.Coef.Length; k++)
-                Tol.Close(e.Vcov[c][k], s.Covariance[c][k], tol * 10, $"{e.Formula} vcov[{c},{k}]");
+                Tol.Close(e.Vcov[c][k], vcov[c][k], tol * 10, $"{e.Formula} vcov[{c},{k}]");
         }
         Tol.Close(e.Loglik, s.LogLikelihood, tol, $"{e.Formula} logLik");
         Tol.Close(e.Aic, s.Aic, tol, $"{e.Formula} AIC");
@@ -323,8 +326,9 @@ public class ModelTests
         // Solo se pierde el área de teselas mínimas del borde donde no cae ningún punto de la subgrilla.
         Tol.Close(x.Window.Area, m.Quadrature.Weights.Sum(), 1e-3, "peso total ≈ |W|");
         // spatstat reparte los pesos sobre una máscara de píxeles; la diferencia es de cuadratura.
+        var (beta, _) = m.OriginalCoordinateCoefficients();
         for (int c = 0; c < e.Coef.Length; c++)
-            Assert.True(Math.Abs(e.Coef[c] - m.Beta[c]) < 0.1 * e.Se[c], $"coef {e.Names[c]}: {e.Coef[c]} frente a {m.Beta[c]}");
+            Assert.True(Math.Abs(e.Coef[c] - beta[c]) < 0.1 * e.Se[c], $"coef {e.Names[c]}: {e.Coef[c]} frente a {beta[c]}");
     }
 
     #endregion
@@ -378,6 +382,84 @@ public class ModelTests
         Assert.Equal(e1.Lower, e2.Lower);
         Assert.False(e1.UsesTheory);
         Assert.Contains(e1.Upper, v => double.IsFinite(v) && v > 0);
+    }
+
+    #endregion
+
+    #region Tendencia en x, y con coordenadas proyectadas
+
+    private static readonly Point2D Utm = new(500000, 4500000);
+
+    private static PointPattern Shifted(PointPattern x, Point2D d) =>
+        new(x.Points.Select(u => new Point2D(u.X + d.X, u.Y + d.Y)).ToList(),
+            Window.FromRings(x.Window.Rings.Select(r => r.Select(u => new Point2D(u.X + d.X, u.Y + d.Y)))));
+
+    // Covariables suaves (sin empates de píxel que el redondeo del desplazamiento pueda resolver distinto).
+    private static Dictionary<string, Covariate> SmoothCovariates(Point2D d) => new()
+    {
+        ["elev"] = new FunctionCovariate("elev", u => 140 + 10 * Math.Sin((u.X - d.X) / 200) + 5 * Math.Cos((u.Y - d.Y) / 90)),
+        ["grad"] = new FunctionCovariate("grad", u => 0.1 + 0.05 * Math.Cos((u.X - d.X) / 150) * Math.Sin((u.Y - d.Y) / 120)),
+    };
+
+    [Fact]
+    public void Quadratic_trend_is_stable_with_utm_coordinates()
+    {
+        // bei ~ elev + grad + polynom(x, y, 2) en la parcela original y desplazada a coordenadas UTM (como los datos
+        // del curso). Sin centrar x, y, las columnas X, X², X·Y, Y² son casi colineales y λ̂ pierde precisión.
+        var f = ModelFixture.Load("bei");
+        var x = f.ToPattern();
+        var y = Shifted(x, Utm);
+        var spec = Spec(SpatialTrend.Quadratic, terms: new[] { new CovariateTerm("elev"), new CovariateTerm("grad") });
+        var m = PoissonModel.Fit(x, spec, SmoothCovariates(new Point2D(0, 0)));
+        var mu = PoissonModel.Fit(y, spec, SmoothCovariates(Utm));
+        Assert.True(m.Summary.Converged);
+        Assert.True(mu.Summary.Converged);
+        Tol.Close(m.Summary.LogLikelihood, mu.Summary.LogLikelihood, 1e-9, "log L");
+        // Las coordenadas centradas son las mismas: todos los coeficientes coinciden.
+        for (int c = 0; c < m.Beta.Length; c++)
+        {
+            Tol.Close(m.Beta[c], mu.Beta[c], 1e-6, $"β {m.Summary.Coefficients[c].Name}");
+            Tol.Close(m.Summary.Coefficients[c].StdError, mu.Summary.Coefficients[c].StdError, 1e-6, $"EE {m.Summary.Coefficients[c].Name}");
+        }
+        // El intercepto es log λ en el centro de la ventana: un número del orden de log(n/|W|), no 10⁸.
+        Assert.InRange(mu.Beta[0], Math.Log(x.Intensity) - 10, Math.Log(x.Intensity) + 10);
+        var a = m.FittedAtData();
+        var b = mu.FittedAtData();
+        for (int i = 0; i < a.Length; i++) Tol.Close(a[i], b[i], 1e-8, $"λ̂[{i}]");
+        foreach (var u in new[] { new Point2D(10, 10), new Point2D(500, 250), new Point2D(990, 490) })
+            Tol.Close(m.Intensity(u), mu.Intensity(new Point2D(u.X + Utm.X, u.Y + Utm.Y)), 1e-8, $"λ̂({u.X}, {u.Y})");
+        Assert.Equal(new TrendFrame(500, 250, 500), m.Summary.TrendFrame);
+        Assert.Equal(new TrendFrame(500500, 4500250, 500), mu.Summary.TrendFrame);
+        // La simulación por adelgazamiento usa una cota finita.
+        Assert.All(mu.IntensityBounds(), v => Assert.True(double.IsFinite(v) && v > 0));
+    }
+
+    [Fact]
+    public void Original_coordinate_coefficients_reproduce_the_fitted_intensity()
+    {
+        // log λ̂ con los coeficientes en X, Y originales (filas sin centrar) es el mismo que con los del ajuste,
+        // también con interacción tipo × tendencia cuadrática.
+        foreach (string name in new[] { "bei", "lansing" })
+        {
+            var f = ModelFixture.Load(name);
+            PoissonModel m = name == "bei"
+                ? PoissonModel.Fit(f.ToPattern(), Spec(SpatialTrend.Quadratic, terms: new[] { new CovariateTerm("elev") }), SmoothCovariates(new Point2D(0, 0)))
+                : PoissonModel.Fit(f.ToMarked(), Spec(SpatialTrend.Quadratic, multitype: true, interaction: true));
+            var (beta, cov) = m.OriginalCoordinateCoefficients();
+            var raw = new Design(m.Spec, m.CovariateSet, m.Types, TrendFrame.Identity);
+            var row = new double[raw.P];
+            var q = m.Quadrature;
+            for (int j = 0; j < q.Count; j += 37)
+            {
+                var z = raw.CovariateValues(q.Points[j]);
+                Assert.True(raw.Row(q.Points[j], q.Marks[j], z, row));
+                double eta = 0;
+                for (int c = 0; c < row.Length; c++) eta += beta[c] * row[c];
+                Tol.Close(Math.Log(m.FittedAtQuadrature[j]), eta, 1e-9, $"{name} log λ̂[{j}]");
+            }
+            Assert.Equal(m.Summary.OriginalCoefficients!.Select(c => c.Estimate), beta);
+            for (int c = 0; c < beta.Length; c++) Assert.True(cov[c][c] > 0, $"{name} var[{c}]");
+        }
     }
 
     #endregion

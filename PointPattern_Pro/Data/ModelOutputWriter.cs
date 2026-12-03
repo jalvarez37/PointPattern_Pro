@@ -127,6 +127,7 @@ namespace PointPattern_Pro.Data
                     new FieldDescription("Formula", FieldType.String) { Length = 1024, AliasName = "Fórmula del modelo" },
                     Field("AIC", FieldType.Double, "AIC del modelo"),
                     Field("LogL", FieldType.Double, "Log-verosimilitud (o pseudoverosimilitud, en Gibbs) del modelo"),
+                    Field("BetaXYOriginal", FieldType.Double, "β con X, Y originales (como spatstat; igual a β sin tendencia x, y)"),
                 };
                 using var gdb = new Geodatabase(new FileGeodatabaseConnectionPath(new Uri(gdbPath)));
                 var schema = new SchemaBuilder(gdb);
@@ -141,8 +142,15 @@ namespace PointPattern_Pro.Data
                     using var table = gdb.OpenDataset<Table>(name);
                     using var buffer = table.CreateRowBuffer();
                     using var cursor = table.CreateInsertCursor();
-                    foreach (var c in s.Coefficients)
+                    string formula = s.Interaction == null ? s.Formula : $"{s.Formula}; interacción: {s.Interaction}";
+                    if (s.TrendFrame is { } f)
                     {
+                        var inv = System.Globalization.CultureInfo.InvariantCulture;
+                        formula += $"; x = (X - {f.X0.ToString("G10", inv)}) / {f.Scale.ToString("G10", inv)}, y = (Y - {f.Y0.ToString("G10", inv)}) / {f.Scale.ToString("G10", inv)}";
+                    }
+                    for (int i = 0; i < s.Coefficients.Length; i++)
+                    {
+                        var c = s.Coefficients[i];
                         buffer["Termino"] = c.Name;
                         buffer["Beta"] = V(c.Estimate);
                         buffer["EE"] = V(c.StdError);
@@ -151,7 +159,8 @@ namespace PointPattern_Pro.Data
                         buffer["ExpBeta"] = V(c.Ratio);
                         buffer["ExpInferior"] = V(Math.Exp(c.Lower));
                         buffer["ExpSuperior"] = V(Math.Exp(c.Upper));
-                        buffer["Formula"] = s.Interaction == null ? s.Formula : $"{s.Formula}; interacción: {s.Interaction}";
+                        buffer["Formula"] = formula;
+                        buffer["BetaXYOriginal"] = V(s.OriginalCoefficients?[i].Estimate ?? c.Estimate);
                         buffer["AIC"] = V(s.Aic);
                         buffer["LogL"] = V(s.LogLikelihood);
                         cursor.Insert(buffer);

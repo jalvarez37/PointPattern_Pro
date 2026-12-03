@@ -57,6 +57,7 @@ public static partial class ModelReport
             sb.AppendLine($"  {Trim(c.Name, 26),-26} {N(c.Estimate, "G5"),11} {N(c.StdError, "G3"),10} {N(c.Z, "0.00"),8} {P(c.PValue),9} {Stars(c.PValue),-3} {N(c.Ratio, "G4"),10} {ci,22}");
         }
         sb.AppendLine("  Errores estándar de Coeurjolly y Rubak (2013), que tienen en cuenta la dependencia entre puntos cercanos.");
+        ModelReport.AppendTrendFrame(sb, s, unit);
         sb.AppendLine();
         sb.AppendLine($"  log PL = {N(s.LogLikelihood, "F2")}   parámetros = {s.Parameters}   AIC (penalización de Takeuchi {N(s.AicPenalty ?? s.Parameters, "F2")}) = {N(s.Aic, "F2")}");
         sb.AppendLine();

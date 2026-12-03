@@ -58,6 +58,7 @@ public static partial class ModelReport
             sb.AppendLine($"  {Trim(c.Name, 26),-26} {N(c.Estimate, "G5"),11} {N(c.StdError, "G3"),10} {N(c.Z, "0.00"),8} {P(c.PValue),9} {Stars(c.PValue),-3} {N(c.Ratio, "G4"),10} {ci,22}");
         }
         sb.AppendLine("  Significación: *** p < 0,001  ** p < 0,01  * p < 0,05  . p < 0,1 (test de Wald)");
+        AppendTrendFrame(sb, s, unit);
         sb.AppendLine();
         sb.AppendLine($"  log L = {N(s.LogLikelihood, "F2")}   parámetros = {s.Parameters}   AIC = {N(s.Aic, "F2")}");
         sb.AppendLine($"  Puntos esperados ∫λ̂ = {N(model.ExpectedCount(), "F1")} (observados {s.DataUsed}); residuo crudo total = {N(s.RawResidualTotal, "G3")}");
@@ -183,6 +184,25 @@ public static partial class ModelReport
                 yield return $"Tipos con menos de 10 puntos ({string.Join(", ", few)}): sus coeficientes son muy inciertos" +
                              (spec.TypeInteraction ? ", y con interacción tipo × covariable cada uno estima su propia pendiente con muy pocos datos." : ".");
         }
+    }
+
+    /// <summary>
+    /// Nota sobre las coordenadas de la tendencia en x, y y los coeficientes en coordenadas originales (como ppm de
+    /// spatstat, que no centra x, y).
+    /// </summary>
+    internal static void AppendTrendFrame(StringBuilder sb, PoissonFitSummary s, string unit)
+    {
+        if (s.TrendFrame is not { } f) return;
+        sb.AppendLine($"  Tendencia: x, y son las coordenadas X, Y centradas y reescaladas para que el ajuste sea estable:");
+        sb.AppendLine($"    x = (X − {N(f.X0, "0.###")}) / {N(f.Scale, "0.###")},  y = (Y − {N(f.Y0, "0.###")}) / {N(f.Scale, "0.###")}  (X, Y en {unit}; x, y entre −1 y 1).");
+        sb.AppendLine("    El intercepto es log λ en el centro de la ventana (con las covariables en 0). λ̂, log L, AIC y los demás");
+        sb.AppendLine("    coeficientes no dependen de esta elección.");
+        if (s.OriginalCoefficients is not { } o) return;
+        var changed = o.Where((c, i) => i < s.Coefficients.Length && c.Estimate != s.Coefficients[i].Estimate).ToList();
+        if (changed.Count == 0) return;
+        sb.AppendLine("  Los mismos coeficientes en coordenadas X, Y originales (como ppm de spatstat):");
+        foreach (var c in changed)
+            sb.AppendLine($"    {Trim(c.Name, 26),-26} {N(c.Estimate, "G6"),14}   EE {N(c.StdError, "G3")}");
     }
 
     /// <summary>Texto del test de cuadrantes del modelo.</summary>
