@@ -34,8 +34,14 @@ public static partial class ModelReport
             sb.AppendLine("  Tipos: " + string.Join(", ", s.Types.Select((t, k) => $"{t} ({s.TypeCounts[k]})")) + $"; nivel de referencia: «{s.Types[0]}»");
         sb.AppendLine($"  Máxima pseudoverosimilitud con cuadratura de Berman-Turner ({s.QuadratureCount} puntos), {s.Iterations} iteraciones" +
                       (s.Converged ? "" : ", SIN CONVERGER"));
-        sb.AppendLine($"  Corrección de borde: solo cuentan los {s.DataUsed} de {s.DataCount} puntos a más de {N(s.BorderDistance)} {unit} del borde " +
-                      "(sus vecinos se buscan en todo el patrón).");
+        int covDropped = ModelReport.CovariateDropped(s);
+        if (covDropped > 0)
+            sb.AppendLine($"  Puntos: {covDropped} de {s.DataCount} no tienen valor de alguna covariable y quedan fuera (vea las advertencias). " +
+                          $"Corrección de borde: de los {s.DataCount - covDropped} restantes cuentan los {s.DataUsed} a más de {N(s.BorderDistance)} {unit} " +
+                          "del borde (sus vecinos se buscan en todo el patrón).");
+        else
+            sb.AppendLine($"  Corrección de borde: solo cuentan los {s.DataUsed} de {s.DataCount} puntos a más de {N(s.BorderDistance)} {unit} del borde " +
+                          "(sus vecinos se buscan en todo el patrón).");
         sb.AppendLine();
 
         if (profile != null)
@@ -120,7 +126,8 @@ public static partial class ModelReport
         var s = model.Summary;
         if (!s.Converged)
             yield return "La pseudoverosimilitud no convergió en 100 iteraciones: los coeficientes pueden no ser el máximo. Simplifique el modelo.";
-        if (s.DataUsed < 0.5 * s.DataCount)
+        foreach (var w in ModelReport.CoverageWarnings(s)) yield return w;
+        if (s.DataUsed < 0.5 * (s.DataCount - ModelReport.CovariateDropped(s)))
             yield return "La corrección de borde descarta más de la mitad de los puntos: el radio es grande para la ventana y las estimaciones son imprecisas.";
         yield return "La pseudoverosimilitud no es una verosimilitud: el AIC usa la penalización de Takeuchi y solo es comparable entre modelos " +
                      "ajustados a los mismos datos con la misma corrección de borde. La razón de verosimilitudes no se aplica.";
@@ -142,7 +149,7 @@ public static partial class ModelReport
             sb.AppendLine("TENDENCIA (log λ(u); e^β = factor sobre la intensidad; como «Fitted trend coefficients» de kppm)");
             foreach (var d in t.CovariateDescriptions) sb.AppendLine($"  Covariable {d}");
             if (t.DataUsed < t.DataCount)
-                sb.AppendLine($"  Puntos con covariables: {t.DataUsed} de {t.DataCount}");
+                sb.AppendLine($"  Puntos con covariables: {t.DataUsed} de {t.DataCount} (los demás quedan fuera del ajuste; vea las advertencias)");
             var coefs = t.OriginalCoefficients ?? t.Coefficients;
             sb.AppendLine($"  {"término",-26} {"β",14} {"e^β",12}");
             foreach (var c in coefs)
@@ -195,6 +202,8 @@ public static partial class ModelReport
         };
         if (s.Kappa is double k && k * s.WindowArea < 5)
             warn.Add($"Se estiman menos de 5 cúmulos en la ventana (κ·|W| = {N(k * s.WindowArea, "G3")}): los parámetros son muy inciertos.");
+        if (s.TrendSummary is { } ts)
+            warn.AddRange(ModelReport.CoverageWarnings(ts));
         if (s.TrendSummary != null)
             warn.Add("Los coeficientes de la tendencia son los del Poisson ajustado antes. No se informan sus errores estándar ni valores p: " +
                      "con agregación, los del Poisson son demasiado pequeños. Para decidir si una covariable importa, compare los modelos con " +

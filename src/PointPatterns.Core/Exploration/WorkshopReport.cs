@@ -18,7 +18,11 @@ public static class WorkshopReport
     {
         var sb = new StringBuilder();
         sb.AppendLine($"CUADRANTES POR TESELAS DE UNA COVARIABLE ({r.Source}: {covariate})");
-        sb.AppendLine($"  {r.Tiles.Count} teselas, {r.Count} puntos contados" + (r.PointsOutside > 0 ? $" ({r.PointsOutside} fuera de las teselas o en teselas sin área)" : ""));
+        sb.AppendLine($"  {r.Tiles.Count} teselas, {r.Count} puntos contados" + (r.PointsOutside > 0
+            ? r.Source == "clases de un ráster"
+                ? $" ({r.PointsOutside} no se cuentan: caen fuera del ráster, en celdas NoData o fuera de los cortes)"
+                : $" ({r.PointsOutside} fuera de las teselas o en teselas sin área)"
+            : ""));
         sb.AppendLine();
         int w = Math.Max(12, r.Tiles.Max(t => t.Label.Length));
         sb.AppendLine($"  {"Tesela".PadRight(w)}  Puntos   Área ({unit}²)   Intensidad (por {unit}²)   Esperado   Residuo");
@@ -74,6 +78,12 @@ public static class WorkshopReport
         int imax = Array.IndexOf(r.Rho, r.Rho.Max());
         sb.AppendLine();
         sb.AppendLine($"  ρ̂ máxima: {N(r.Rho[imax])} en z = {N(r.Z[imax])}.");
+        if (r.Coverage is { IsComplete: false } cov)
+        {
+            sb.AppendLine();
+            sb.AppendLine($"  ! {cov.MissingAny} de {cov.PointCount} puntos no tienen valor propio del ráster: {cov.Detail()}. Como rhohat de spatstat,");
+            sb.AppendLine("    se les asignó el valor del píxel válido más cercano. Si son muchos, recorte la ventana al área del ráster o complételo.");
+        }
 
         // La decisión la toman los tests: la banda es puntual y, recorrida en cientos de valores de z, casi siempre sale
         // de la media en algún tramo aunque z no tenga efecto (sobre todo en los extremos, con pocos píxeles).

@@ -154,6 +154,18 @@ public static partial class ModelReport
         }
     }
 
+    /// <summary>Puntos de datos que el ajuste descartó por covariables sin valor o términos no finitos, con el detalle por covariable.</summary>
+    internal static IEnumerable<string> CoverageWarnings(PoissonFitSummary s)
+    {
+        if (s.Coverage is { IsComplete: false } c) yield return c.FitWarning();
+        if (s.DataInvalidTerm > 0)
+            yield return $"{s.DataInvalidTerm} puntos tienen un valor de covariable que su término no admite (por ejemplo log(z) con z ≤ 0) " +
+                         "y también quedaron fuera del ajuste.";
+    }
+
+    /// <summary>Puntos de datos descartados por covariables (sin valor o término no finito).</summary>
+    internal static int CovariateDropped(PoissonFitSummary s) => (s.Coverage?.MissingAny ?? 0) + s.DataInvalidTerm;
+
     private static IEnumerable<string> Warnings(PoissonModel model, string unit)
     {
         var s = model.Summary;
@@ -163,7 +175,8 @@ public static partial class ModelReport
         if (s.MaxStandardizedCoefficient > 15)
             yield return "Hay un coeficiente enorme en relación con la variación de su covariable: puede haber separación (una zona sin ningún punto " +
                          "que el modelo lleva a intensidad 0). Los errores estándar no son fiables; revise esa covariable.";
-        if (s.DataUsed < s.DataCount)
+        foreach (var w in CoverageWarnings(s)) yield return w;
+        if (s.Coverage == null && s.DataUsed < s.DataCount)
             yield return $"{s.DataCount - s.DataUsed} puntos quedaron fuera del ajuste porque alguna covariable no tiene valor en ellos (fuera del ráster o NoData).";
         if (s.AreaDroppedFraction > 0.005)
             yield return $"El {N(100 * s.AreaDroppedFraction, "0.#")} % del área de la ventana no tiene valores de covariables: el modelo describe solo el resto. " +

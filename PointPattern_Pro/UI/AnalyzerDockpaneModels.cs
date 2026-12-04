@@ -751,7 +751,7 @@ namespace PointPattern_Pro.UI
             _lastModelData = data;
             LastModelText = $"Último modelo: {ModelReport.ModelName(spec)}, {model.Summary.Formula} ({DataLabel(data, multitype)}); AIC = {N(model.Summary.Aic)}.";
             MarkDirty();
-            Status = outputs.Count > 0 ? "Listo. Las salidas se agregaron al mapa (reemplazan las anteriores)." : "Listo.";
+            Status = (outputs.Count > 0 ? "Listo. Las salidas se agregaron al mapa (reemplazan las anteriores)." : "Listo.") + CoverageNotice(model.Summary, HistoryModelFit);
 
             var inv = CultureInfo.InvariantCulture;
             string summary = $"{model.Summary.Formula}: logL = {model.Summary.LogLikelihood.ToString("G8", inv)}, AIC = {model.Summary.Aic.ToString("G8", inv)}, "
@@ -765,6 +765,21 @@ namespace PointPattern_Pro.UI
         }
 
         private static string N(double v) => v.ToString("G4", CultureInfo.CurrentCulture);
+
+        /// <summary>
+        /// Si el ajuste descartó puntos por covariables sin valor (fuera del ráster o NoData) o por términos no finitos,
+        /// lo deja en el registro y devuelve un aviso para la barra de estado (el detalle va en las advertencias del informe).
+        /// </summary>
+        internal static string CoverageNotice(PoissonFitSummary s, string action)
+        {
+            if (s == null) return "";
+            int missing = s.Coverage?.MissingAny ?? 0, dropped = missing + s.DataInvalidTerm;
+            if (dropped == 0) return "";
+            ActionLog.Warning(action, $"{dropped} de {s.DataCount} puntos fuera del ajuste" +
+                                      (missing > 0 ? $"; sin valor de covariable: {s.Coverage.Detail()}" : "") +
+                                      (s.DataInvalidTerm > 0 ? $"; {s.DataInvalidTerm} con término no finito (log de z ≤ 0)" : ""));
+            return $" ATENCIÓN: {dropped} de {s.DataCount} puntos quedaron fuera del ajuste por covariables sin valor (vea ADVERTENCIAS).";
+        }
 
         /// <summary>Coordenadas de la tendencia en x, y y coeficientes en X, Y originales, para el registro.</summary>
         internal static string TrendFrameLog(PoissonFitSummary s)

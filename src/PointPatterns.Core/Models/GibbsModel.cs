@@ -112,6 +112,11 @@ public sealed class GibbsModel : IPointProcessModel
         });
 
         int dataCount = data.Count;
+        var coverage = design.Covariates.Length == 0 ? null : CovariateCoverage.Check(q.DataPoints(), design.Covariates);
+        int invalidTerm = Enumerable.Range(0, nq).Count(j => q.IsData[j] && !defined[j]) - (coverage?.MissingAny ?? 0);
+        if (!Enumerable.Range(0, nq).Any(j => q.IsData[j] && defined[j]))
+            throw new InvalidOperationException("Ningún punto de datos tiene valores de todas las covariables (¿los rásteres cubren la ventana?)" +
+                                                (coverage is { IsComplete: false } ? ": " + coverage.Detail() + "." : "."));
         int dataInSubset = 0, violating = 0;
         for (int j = 0; j < nq; j++)
             if (q.IsData[j] && inSubset[j] && defined[j])
@@ -223,6 +228,8 @@ public sealed class GibbsModel : IPointProcessModel
             AicPenalty = penalty,
             Interaction = inter.Describe(Num),
             BorderDistance = rbord,
+            Coverage = coverage,
+            DataInvalidTerm = Math.Max(0, invalidTerm),
         };
         return new GibbsModel(design, inter, q, beta, fixedZero, summary, window, covariates, data, marks, interactionSpec);
     }

@@ -319,7 +319,8 @@ namespace PointPattern_Pro.UI
             _lastModelData = data;
             LastModelText = $"Último modelo: {r.model.Name}, {label} ({DataLabel(data, multitype)}).";
             MarkDirty();
-            Status = outputs.Count > 0 ? "Listo. Las salidas se agregaron al mapa (reemplazan las anteriores)." : "Listo.";
+            Status = (outputs.Count > 0 ? "Listo. Las salidas se agregaron al mapa (reemplazan las anteriores)." : "Listo.") +
+                     CoverageNotice(r.gibbs?.Summary ?? r.cox?.Summary.TrendSummary, HistoryProcessFit);
 
             var inv = CultureInfo.InvariantCulture;
             string summary = r.gibbs != null

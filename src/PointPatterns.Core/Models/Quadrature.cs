@@ -36,6 +36,8 @@ public sealed class Quadrature
     public int TileGrid { get; }
     public int TypeCount { get; }
     public int Count => Points.Length;
+    /// <summary>Ubicaciones de los puntos de datos (sin los ficticios).</summary>
+    public Point2D[] DataPoints() => Points.Where((_, j) => IsData[j]).ToArray();
     public int DataCount => IsData.Count(d => d);
 
     /// <summary>
