@@ -8,6 +8,8 @@
 #    distancia de borde y perfil de r (profilepl).
 #  - Cox (kppm, contraste minimo): funcion observada, parametros, valor del contraste y curva ajustada. Se
 #    ajusta con una tolerancia muy chica para que la referencia sea el minimo del contraste.
+#  - bei: kppm con tendencia (bei ~ elev + grad): K inhomogenea con la intensidad del Poisson, coeficientes de la
+#    tendencia y media de mu sobre la ventana. Los puntos y las covariables salen de models_bei.json.
 # spatstat (GPL) solo se usa aqui para producir valores de referencia; su codigo no se porta.
 
 suppressMessages({
@@ -41,9 +43,11 @@ gibbs_json <- function(fit) {
 cox_json <- function(fit, stat) {
   mc <- fit$Fit$mcfit
   fv <- as.data.frame(mc$fit)
+  # Con tendencia, mu es una imagen: en modelpar queda en null y se exporta su media aparte (mu_mean).
   list(statistic = stat, par = as.list(mc$par), modelpar = as.list(mc$modelpar),
        value = mc$opt$value, rmin = mc$ctrl$rmin, rmax = mc$ctrl$rmax,
-       r = fv$r, obs = fv[[3]], fit = fv$fit, lambda = intensity(fit$X))
+       r = fv$r, obs = fv[[3]], fit = fv$fit, lambda = intensity(fit$X),
+       mu_mean = if (is.im(fit$mu)) mean(fit$mu) else fit$mu)
 }
 
 points_json <- function(X) list(x = X$x, y = X$y)
@@ -80,6 +84,17 @@ gen_redwood <- function() {
          thomas_pcf = cox_json(kppm(X ~ 1, "Thomas", statistic = "pcf", control = CTRL), "pcf")))
 }
 
+gen_bei <- function() {
+  X <- bei
+  fit <- function(cl) kppm(X ~ elev + grad, cl, data = bei.extra, control = CTRL, gcontrol = GC)
+  th <- fit("Thomas")
+  list(trend = list(names = I(names(coef(th))), coef = I(unname(coef(th)))),
+       cox = list(
+         thomas_K = cox_json(th, "K"),
+         matclust_K = cox_json(fit("MatClust"), "K"),
+         lgcp_K = cox_json(fit("LGCP"), "K")))
+}
+
 gen_amacrine <- function() {
   X <- amacrine
   list(points = points_json(X), marks = as.character(marks(X)), types = levels(marks(X)), window = window_json(Window(X)),
@@ -91,6 +106,6 @@ gen_amacrine <- function() {
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) == 0) args <- c("cells", "redwood", "amacrine")
 for (a in args) {
-  res <- switch(a, cells = gen_cells(), redwood = gen_redwood(), amacrine = gen_amacrine(), stop("dataset desconocido: ", a))
+  res <- switch(a, cells = gen_cells(), redwood = gen_redwood(), amacrine = gen_amacrine(), bei = gen_bei(), stop("dataset desconocido: ", a))
   write_fixture(res, a)
 }
