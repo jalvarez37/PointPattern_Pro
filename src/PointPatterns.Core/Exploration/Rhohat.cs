@@ -47,6 +47,11 @@ public sealed record RhohatResult
     /// <summary>Cuantiles 2,5 % y 97,5 % de z en la ventana: fuera de ese rango hay pocos píxeles y ρ̂ es inestable.</summary>
     public required double CoreLow { get; init; }
     public required double CoreHigh { get; init; }
+    /// <summary>
+    /// Puntos fuera del ráster o en celdas NoData (null con covariables que no son rásteres). Como en rhohat de
+    /// spatstat, no se descartan: toman el valor del píxel válido más cercano.
+    /// </summary>
+    public CovariateCoverage? Coverage { get; init; }
 
     /// <summary>ρ̂ interpolado linealmente en z (constante fuera del rango).</summary>
     public double At(double z) => BinnedDensity.Approx(Z, Rho, z);
@@ -75,7 +80,10 @@ public static class Rhohat
         if (zvalues.Length < 2) throw new InvalidOperationException($"El ráster «{z.Name}» no tiene píxeles con datos dentro de la ventana.");
         var zx = x.Points.Select(z.InterpolateAt).ToArray();
         if (zx.Any(double.IsNaN)) throw new InvalidOperationException($"El ráster «{z.Name}» no tiene valores en algunos puntos.");
-        return Compute(zx, zvalues, x.Window.Area, z.Name, method, adjust, confidence, n);
+        return Compute(zx, zvalues, x.Window.Area, z.Name, method, adjust, confidence, n) with
+        {
+            Coverage = CovariateCoverage.Check(x.Points, new[] { z }),
+        };
     }
 
     /// <summary>

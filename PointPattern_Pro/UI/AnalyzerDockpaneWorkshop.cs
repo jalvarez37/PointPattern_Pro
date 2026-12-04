@@ -704,6 +704,11 @@ namespace PointPattern_Pro.UI
                 Results = Header(data) + WorkshopReport.Rhohat(rho, data.Unit, name)
                           + (path == null ? "" : Environment.NewLine + $"  Ráster ρ̂(Z(u)): {path}" + Environment.NewLine);
                 Status = path == null ? "Listo." : "Listo. PP_Rho se agregó al mapa (reemplaza el anterior).";
+                if (rho.Coverage is { IsComplete: false } cov)
+                {
+                    Status += $" ATENCIÓN: {cov.MissingAny} de {cov.PointCount} puntos caen fuera del ráster o en NoData (vea el informe).";
+                    ActionLog.Warning(HistoryRho, $"{cov.MissingAny} de {cov.PointCount} puntos sin valor propio del ráster (se usó el píxel válido más cercano): {cov.Detail()}");
+                }
                 var inv = CultureInfo.InvariantCulture;
                 ActionLog.Info(HistoryRho + ": listo", $"{name}, {method}, σ = {rho.Bandwidth.ToString("G6", inv)}; ρ̂ en z = " +
                     string.Join(", ", Enumerable.Range(0, 7).Select(i => rho.Z[0] + (rho.Z[^1] - rho.Z[0]) * i / 6)

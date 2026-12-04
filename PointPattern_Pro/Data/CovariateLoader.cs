@@ -35,6 +35,7 @@ namespace PointPattern_Pro.Data
             var (raster, rasterSr) = await QueuedTask.Run(() =>
             {
                 var r = layer.GetRaster() ?? throw new InvalidOperationException($"No se pudo abrir el ráster «{layer.Name}».");
+                RequireSingleBand(r, layer.Name);
                 return (r, r.GetSpatialReference());
             });
             string projected = null;
@@ -76,8 +77,7 @@ namespace PointPattern_Pro.Data
             if ((long)w * h > MaxPixels)
                 throw new InvalidOperationException($"El ráster «{label}» tiene {(long)w * h:N0} píxeles dentro de la ventana (máximo {MaxPixels:N0}). " +
                                                     "Remuestréelo a un tamaño de celda mayor (Resample) antes de usarlo como covariable.");
-            if (raster.GetBandCount() > 1)
-                ActionLog.Warning("Covariable", $"«{label}» tiene {raster.GetBandCount()} bandas: se usa la primera.");
+            RequireSingleBand(raster, label);
 
             var block = raster.CreatePixelBlock(w, h);
             raster.Read(c0, r0, block);
@@ -101,6 +101,29 @@ namespace PointPattern_Pro.Data
                 throw new InvalidOperationException($"El ráster «{label}» no tiene valores (todo NoData) dentro de la ventana de estudio.");
             var e = new Envelope(ext.XMin + c0 * cw, ext.YMax - (r1 + 1) * ch, ext.XMin + (c1 + 1) * cw, ext.YMax - r0 * ch);
             return new RasterCovariate(name, e, w, h, values, $"ráster «{label}», celda {Fmt(cw)}" + (Math.Abs(cw - ch) > 1e-9 * cw ? $" × {Fmt(ch)}" : ""));
+        }
+
+        /// <summary>
+        /// Una covariable es un valor por ubicación: un ráster de varias bandas (RGB, multiespectral, una pila de variables)
+        /// no dice cuál usar, así que se rechaza con la explicación de cómo elegir la banda, en vez de tomar la primera en silencio.
+        /// </summary>
+        internal static void RequireSingleBand(Raster raster, string label)
+        {
+            int bands = raster.GetBandCount();
+            if (bands <= 1) return;
+            string names = "";
+            try
+            {
+                var list = Enumerable.Range(0, bands).Select(i => raster.GetBand(i)?.GetDefinition()?.GetName()).Where(n => !string.IsNullOrEmpty(n)).ToList();
+                if (list.Count == bands) names = $" ({string.Join(", ", list)})";
+            }
+            catch (Exception) { /* sin nombres de banda */ }
+            ActionLog.Warning("Covariable", $"«{label}» rechazado: tiene {bands} bandas{names}");
+            throw new InvalidOperationException(
+                $"El ráster «{label}» tiene {bands} bandas{names}, pero una covariable necesita un solo valor por celda, así que el add-in no sabe qué banda usar. " +
+                "Agregue al mapa solo la banda que representa la variable y elíjala como covariable: en el panel Catálogo, expanda el ráster y arrastre " +
+                "la banda (Band_1, Band_2…) al mapa, o cree un ráster de una banda con la herramienta Extraer bandas (Extract Bands). " +
+                "Si es una imagen RGB o multiespectral, calcule antes la variable que quiere usar (por ejemplo un NDVI con Calculadora ráster).");
         }
 
         private static string Fmt(double v) => v.ToString("G4", System.Globalization.CultureInfo.CurrentCulture);

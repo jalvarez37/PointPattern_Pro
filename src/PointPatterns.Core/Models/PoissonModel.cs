@@ -66,6 +66,13 @@ public sealed record PoissonFitSummary
     public double MaxStandardizedCoefficient { get; init; }
     public double RawResidualTotal { get; init; }
     public double PearsonResidualTotal { get; init; }
+    /// <summary>Puntos de datos sin valor de alguna covariable, por covariable y causa (null sin covariables).</summary>
+    public CovariateCoverage? Coverage { get; init; }
+    /// <summary>
+    /// Puntos de datos con valor de todas las covariables pero cuyo término no es finito (por ejemplo log(z) con z ≤ 0):
+    /// también quedan fuera del ajuste.
+    /// </summary>
+    public int DataInvalidTerm { get; init; }
 }
 
 /// <summary>Comparación de dos modelos anidados por razón de verosimilitudes.</summary>
@@ -178,7 +185,11 @@ public sealed class PoissonModel : IPointProcessModel
             if (q.IsData[j]) { if (used[j]) dataUsed++; }
             else if (!used[j]) dummyDropped++;
         }
-        if (dataUsed == 0) throw new InvalidOperationException("Ningún punto de datos tiene valores de todas las covariables (¿los rásteres cubren la ventana?).");
+        var coverage = design.Covariates.Length == 0 ? null : CovariateCoverage.Check(q.DataPoints(), design.Covariates);
+        int invalidTerm = Enumerable.Range(0, n).Count(j => q.IsData[j] && !used[j]) - (coverage?.MissingAny ?? 0);
+        if (dataUsed == 0)
+            throw new InvalidOperationException("Ningún punto de datos tiene valores de todas las covariables (¿los rásteres cubren la ventana?)" +
+                                                (coverage is { IsComplete: false } ? ": " + coverage.Detail() + "." : "."));
         if (dataUsed <= p) throw new InvalidOperationException($"El modelo tiene {p} parámetros y solo {dataUsed} puntos con covariables: simplifíquelo.");
 
         var (beta, cov, logL, iters, converged, maxStd) = Irls(q.Weights, q.IsData, rows, used, p, design.Columns.Select(c => c.Name).ToArray(), cancel);
@@ -235,6 +246,8 @@ public sealed class PoissonModel : IPointProcessModel
             MaxStandardizedCoefficient = maxStd,
             RawResidualTotal = raw,
             PearsonResidualTotal = pearson,
+            Coverage = coverage,
+            DataInvalidTerm = Math.Max(0, invalidTerm),
         };
         return new PoissonModel(design, q, beta, cov, summary, used, rows, lambda, window, covariates);
     }
