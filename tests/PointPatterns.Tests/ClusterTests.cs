@@ -48,10 +48,100 @@ public class ClusterTests
         var m = ClusterModel.Fit(f.ToPattern(), ClusterKind.Thomas);
         Assert.Equal(e.R.Length, m.Summary.R.Length);
         Tol.Close(e.Value, m.Summary.Contrast, 1e-5, "contraste");
-        Tol.Close(e.Modelpar["kappa"], m.Summary.Kappa!.Value, 1e-3, "kappa");
-        Tol.Close(e.Modelpar["sigma"], m.Summary.Scale, 1e-3, "sigma");
-        Tol.Close(e.Modelpar["mu"], m.Summary.Mu, 1e-3, "mu");
+        Tol.Close(e.Modelpar["kappa"]!.Value, m.Summary.Kappa!.Value, 1e-3, "kappa");
+        Tol.Close(e.Modelpar["sigma"]!.Value, m.Summary.Scale, 1e-3, "sigma");
+        Tol.Close(e.Modelpar["mu"]!.Value, m.Summary.Mu, 1e-3, "mu");
     }
+
+    #region bei: modelos de Cox con tendencia (kppm(bei ~ elev + grad))
+
+    public static IEnumerable<object[]> BeiFits => new[]
+    {
+        new object[] { "thomas_K", ClusterKind.Thomas },
+        new object[] { "matclust_K", ClusterKind.MaternCluster },
+        new object[] { "lgcp_K", ClusterKind.Lgcp },
+    };
+
+    private static readonly Dictionary<ClusterKind, ClusterModel> BeiCache = new();
+
+    /// <summary>Ajuste de bei con la tendencia elev + grad (el mismo Poisson que kppm usa como primer paso).</summary>
+    internal static ClusterModel BeiFit(ClusterKind kind)
+    {
+        lock (BeiCache)
+        {
+            if (BeiCache.TryGetValue(kind, out var m)) return m;
+            var f = ModelFixture.Load("bei");
+            var cov = new Dictionary<string, Covariate> { ["elev"] = f.Elev!.ToCovariate("elev"), ["grad"] = f.Grad!.ToCovariate("grad") };
+            var spec = new PoissonModelSpec { Terms = new[] { new CovariateTerm("elev"), new CovariateTerm("grad") } };
+            var x = f.ToPattern();
+            var trend = PoissonModel.Fit(x, spec, cov);
+            return BeiCache[kind] = ClusterModel.Fit(x, kind, ContrastStatistic.K, trend);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(BeiFits))]
+    public void Bei_fit_with_covariates_matches_kppm(string name, ClusterKind kind)
+    {
+        var g = GibbsFixture.Load("bei");
+        var e = g.Cox![name];
+        var m = BeiFit(kind);
+        var s = m.Summary;
+        Assert.False(s.IsStationary);
+        Assert.Equal("~ elev + grad", s.Formula);
+
+        // Tendencia: los coeficientes del Poisson que kppm ajusta primero.
+        var t = s.TrendSummary!;
+        Assert.Equal(g.Trend!.Coef.Length, t.Coefficients.Length);
+        for (int c = 0; c < t.Coefficients.Length; c++) Tol.Close(g.Trend.Coef[c], t.Coefficients[c].Estimate, 1e-6, $"{name} tendencia {g.Trend.Names[c]}");
+
+        // K inhomogénea observada: misma grilla de r. spatstat toma λ de una imagen de píxeles y la renormaliza con su
+        // integral; el add-in usa λ̂ del Poisson en los puntos. Con pocos pares (r chico) difieren hasta ~1 %; desde
+        // r = 10 m, en menos de 1e-3.
+        Assert.Equal(e.R.Length, s.R.Length);
+        Tol.Close(e.Rmax, s.RMax, 1e-12, "r máximo");
+        for (int k = 1; k < e.R.Length; k++)
+            if (e.Obs[k] is double v) Tol.Close(v, s.Observed[k], e.R[k] >= 10 ? 1e-3 : 2e-2, $"{name} K inhomogénea r = {e.R[k]}");
+
+        // Parámetros de agregación y valor del contraste.
+        var expected = e.Par.Values.ToArray();
+        for (int k = 0; k < expected.Length; k++) Tol.Close(expected[k], s.Parameters[k], 2e-3, $"{name} par {k}");
+        Tol.Close(e.Value, s.Contrast, 2e-3, $"{name} contraste");
+        // mu promedio sobre la ventana (spatstat lo promedia en una imagen de píxeles).
+        Tol.Close(e.MuMean!.Value, s.Mu, 1e-2, $"{name} mu medio");
+    }
+
+    [Theory]
+    [InlineData(ClusterKind.Thomas)]
+    [InlineData(ClusterKind.Lgcp)]
+    public void Bei_model_with_covariates_simulates_the_fitted_intensity(ClusterKind kind)
+    {
+        var m = BeiFit(kind);
+        var counts = Enumerable.Range(0, 40).Select(i => m.Simulate(new Random(Envelopes.SeedFor(21, i))).Points.Count).ToArray();
+        // E[N] = ∫λ = 3604; la desviación de un modelo de cúmulos es grande (≈ 600–900 puntos): media de 40 ± ~150.
+        Assert.InRange(counts.Average(), 3604 * 0.88, 3604 * 1.12);
+        // Los simulados siguen la tendencia: más puntos donde la pendiente es mayor.
+        var f = ModelFixture.Load("bei");
+        var grad = f.Grad!.ToCovariate("grad");
+        var (pts, _) = m.Simulate(new Random(5));
+        double meanGradSim = pts.Select(p => grad.ValueAt(p)).Where(double.IsFinite).Average();
+        double meanGradAll = Enumerable.Range(0, 2000).Select(i => grad.ValueAt(new PointPatterns.Geometry.Point2D(1000 * (i % 50 + 0.5) / 50, 500 * (i / 50 + 0.5) / 40)))
+                                       .Where(double.IsFinite).Average();
+        Assert.True(meanGradSim > meanGradAll, $"pendiente media en los simulados {meanGradSim} ≤ en la ventana {meanGradAll}");
+    }
+
+    [Fact]
+    public void Bei_report_lists_the_trend_coefficients()
+    {
+        var m = BeiFit(ClusterKind.Thomas);
+        string text = ModelReport.DescribeCluster(m, "m");
+        Assert.Contains("TENDENCIA", text);
+        Assert.Contains("elev", text);
+        Assert.Contains("grad", text);
+        Assert.Contains("promedio en la ventana", text);
+    }
+
+    #endregion
 
     [Fact]
     public void Matern_H_is_a_distribution()

@@ -136,23 +136,39 @@ public static partial class ModelReport
         string stat = s.Statistic == ContrastStatistic.K ? (model.Trend == null ? "K" : "K inhomogénea") : (model.Trend == null ? "g" : "g inhomogénea");
         sb.AppendLine($"  Contraste mínimo sobre {stat} (q = 1/4, p = 2) para r entre {N(s.RMin)} y {N(s.RMax)} {unit}; contraste = {N(s.Contrast, "G5")}");
         sb.AppendLine();
+        if (s.TrendSummary is { } t)
+        {
+            // Como kppm: primero se ajusta la tendencia por Poisson y luego los parámetros de agregación con ella fija.
+            sb.AppendLine("TENDENCIA (log λ(u); e^β = factor sobre la intensidad; como «Fitted trend coefficients» de kppm)");
+            foreach (var d in t.CovariateDescriptions) sb.AppendLine($"  Covariable {d}");
+            if (t.DataUsed < t.DataCount)
+                sb.AppendLine($"  Puntos con covariables: {t.DataUsed} de {t.DataCount}");
+            var coefs = t.OriginalCoefficients ?? t.Coefficients;
+            sb.AppendLine($"  {"término",-26} {"β",14} {"e^β",12}");
+            foreach (var c in coefs)
+                sb.AppendLine($"  {Trim(c.Name, 26),-26} {N(c.Estimate, "G6"),14} {N(Math.Exp(c.Estimate), "G4"),12}");
+            if (t.TrendFrame != null && t.OriginalCoefficients != null)
+                sb.AppendLine("  (x, y en coordenadas X, Y originales, como kppm de spatstat.)");
+            sb.AppendLine();
+        }
         sb.AppendLine("PARÁMETROS");
+        string avg = model.Trend != null ? " (promedio en la ventana)" : "";
         switch (s.Kind)
         {
             case ClusterKind.Thomas:
                 sb.AppendLine($"  κ (intensidad de padres)       = {N(s.Kappa!.Value, "G5")} por {unit}²  (un cúmulo cada {N(1 / s.Kappa.Value)} {unit}²)");
                 sb.AppendLine($"  σ (desvío de los hijos)        = {N(s.Scale, "G5")} {unit}  (radio típico del cúmulo ≈ 2σ = {N(2 * s.Scale)} {unit})");
-                sb.AppendLine($"  μ (hijos por padre, media)     = {N(s.Mu, "G5")}");
+                sb.AppendLine($"  μ (hijos por padre, media)     = {N(s.Mu, "G5")}{avg}");
                 break;
             case ClusterKind.MaternCluster:
                 sb.AppendLine($"  κ (intensidad de padres)       = {N(s.Kappa!.Value, "G5")} por {unit}²  (un cúmulo cada {N(1 / s.Kappa.Value)} {unit}²)");
                 sb.AppendLine($"  R (radio del cúmulo)           = {N(s.Scale, "G5")} {unit}");
-                sb.AppendLine($"  μ (hijos por padre, media)     = {N(s.Mu, "G5")}");
+                sb.AppendLine($"  μ (hijos por padre, media)     = {N(s.Mu, "G5")}{avg}");
                 break;
             default:
                 sb.AppendLine($"  σ² (varianza de log Λ)         = {N(s.Sigma2!.Value, "G5")}");
                 sb.AppendLine($"  α (escala de correlación)      = {N(s.Scale, "G5")} {unit}  (la correlación cae a 5 % a 3α = {N(3 * s.Scale)} {unit})");
-                sb.AppendLine($"  μ (media de log Λ)             = {N(s.Mu, "G5")}");
+                sb.AppendLine($"  μ (media de log Λ)             = {N(s.Mu, "G5")}{avg}");
                 break;
         }
         sb.AppendLine($"  φ = g(0) − 1 (fuerza de agregación) = {N(s.Phi, "G4")}" + (s.Psib is double ps ? $";  probabilidad de que el vecino sea hermano = {N(ps, "0.00")}" : ""));
@@ -179,6 +195,10 @@ public static partial class ModelReport
         };
         if (s.Kappa is double k && k * s.WindowArea < 5)
             warn.Add($"Se estiman menos de 5 cúmulos en la ventana (κ·|W| = {N(k * s.WindowArea, "G3")}): los parámetros son muy inciertos.");
+        if (s.TrendSummary != null)
+            warn.Add("Los coeficientes de la tendencia son los del Poisson ajustado antes. No se informan sus errores estándar ni valores p: " +
+                     "con agregación, los del Poisson son demasiado pequeños. Para decidir si una covariable importa, compare los modelos con " +
+                     "la envolvente de L de cada uno.");
         if (s.Scale > s.RMax / 2)
             warn.Add("La escala del cúmulo es grande respecto del rango de r ajustado: aumente r máximo o revise si el modelo es adecuado.");
         foreach (var w in warn.Concat(extraWarnings ?? Array.Empty<string>())) AppendWrapped(sb, w, "  ! ", "    ");

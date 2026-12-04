@@ -327,7 +327,10 @@ namespace PointPattern_Pro.UI
                   string.Join(", ", r.gibbs.Summary.Coefficients.Select(c => $"{c.Name} = {c.Estimate.ToString("G6", inv)} (EE {c.StdError.ToString("G3", inv)})")) +
                   TrendFrameLog(r.gibbs.Summary)
                 : $"{label}: " + string.Join(", ", r.cox.Summary.ParameterNames.Zip(r.cox.Summary.Parameters, (n, v) => $"{n} = {v.ToString("G6", inv)}")) +
-                  $", contraste {r.cox.Summary.Contrast.ToString("G6", inv)}";
+                  $", contraste {r.cox.Summary.Contrast.ToString("G6", inv)}" +
+                  (r.cox.Summary.TrendSummary is { } ts
+                      ? "; tendencia " + string.Join(", ", (ts.OriginalCoefficients ?? ts.Coefficients).Select(c => $"{c.Name} = {c.Estimate.ToString("G6", inv)}"))
+                      : "");
             summary += (r.env == null ? "" : $"; envolvente {envFn} {nsim} sim., semilla {_modelRunSeed}")
                      + (r.dclf == null ? "" : $", DCLF p = {r.dclf.PValue.ToString("G4", inv)}, MAD p = {r.mad.PValue.ToString("G4", inv)}")
                      + (outputs.Count == 0 ? "" : "; salidas " + string.Join(", ", outputs));
@@ -358,6 +361,9 @@ namespace PointPattern_Pro.UI
             }
             rows.Add(("lambda", s.Lambda, "Intensidad media n/|W|"));
             rows.Add(("phi", s.Phi, "Fuerza de agregación g(0) − 1"));
+            if (s.TrendSummary is { } t)
+                foreach (var c in t.OriginalCoefficients ?? t.Coefficients)
+                    rows.Add(("beta " + c.Name, c.Estimate, "Coeficiente de la tendencia en log λ (X, Y originales)"));
             return rows;
         }
 

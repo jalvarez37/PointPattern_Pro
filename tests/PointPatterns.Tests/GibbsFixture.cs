@@ -36,6 +36,14 @@ public sealed class GibbsFixture
     public Dictionary<string, GibbsFit> Models { get; set; } = new();
     public ProfileData? Profile { get; set; }
     public Dictionary<string, CoxFit>? Cox { get; set; }
+    /// <summary>Coeficientes de la tendencia de kppm (bei).</summary>
+    public TrendData? Trend { get; set; }
+
+    public sealed class TrendData
+    {
+        public string[] Names { get; set; } = Array.Empty<string>();
+        public double[] Coef { get; set; } = Array.Empty<double>();
+    }
 
     public Window ToWindow() =>
         PointPatterns.Geometry.Window.FromRings(Window.Rings.Select(r => r.X.Zip(r.Y, (x, y) => new Point2D(x, y))));
@@ -74,7 +82,7 @@ public sealed class GibbsFixture
     {
         public string Statistic { get; set; } = "";
         public Dictionary<string, double> Par { get; set; } = new();
-        public Dictionary<string, double> Modelpar { get; set; } = new();
+        public Dictionary<string, double?> Modelpar { get; set; } = new();
         public double Value { get; set; }
         public double Rmin { get; set; }
         public double Rmax { get; set; }
@@ -82,5 +90,7 @@ public sealed class GibbsFixture
         public double?[] Obs { get; set; } = Array.Empty<double?>();
         public double?[] Fit { get; set; } = Array.Empty<double?>();
         public double Lambda { get; set; }
+        /// <summary>Media de mu sobre la ventana (con tendencia, mu es una imagen).</summary>
+        [JsonPropertyName("mu_mean")] public double? MuMean { get; set; }
     }
 }

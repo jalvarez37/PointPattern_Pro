@@ -42,7 +42,10 @@ public sealed record ClusterFitSummary
     public required double Scale { get; init; }
     /// <summary>Varianza σ² del campo gaussiano (LGCP).</summary>
     public double? Sigma2 { get; init; }
-    /// <summary>Hijos por padre (Thomas, Matérn; con tendencia, el valor medio) o media de log Λ (LGCP), como mu de spatstat.</summary>
+    /// <summary>
+    /// Hijos por padre (Thomas, Matérn) o media de log Λ (LGCP), como mu de spatstat. Con tendencia, mu varía en el
+    /// espacio y este es su promedio sobre la ventana (el de la imagen mu de kppm).
+    /// </summary>
     public required double Mu { get; init; }
     /// <summary>Intensidad media λ = n/|W|.</summary>
     public required double Lambda { get; init; }
@@ -61,6 +64,8 @@ public sealed record ClusterFitSummary
     public double[] R { get; init; } = Array.Empty<double>();
     public double[] Observed { get; init; } = Array.Empty<double>();
     public double[] Fitted { get; init; } = Array.Empty<double>();
+    /// <summary>Modelo de Poisson de la tendencia (coeficientes de log λ), como el componente po de kppm; null si es estacionario.</summary>
+    public PoissonFitSummary? TrendSummary { get; init; }
     public bool IsStationary => Formula == "~ 1";
 }
 
@@ -343,6 +348,26 @@ public sealed class ClusterModel : IPointProcessModel
         double rMin = stat == ContrastStatistic.K ? 0 : f.R.First(v => v > 0);
         double rMax = f.R[^1];
         double lambda = x.Count / x.Window.Area;
+        // Con tendencia, promedios de λ(u) y de log λ(u) sobre la ventana (cuadratura del Poisson), para mu.
+        double meanLambda = lambda, meanLogLambda = Math.Log(lambda);
+        if (trend != null)
+        {
+            var q = trend.Quadrature;
+            double w = 0, sl = 0, sll = 0;
+            for (int j = 0; j < q.Count; j++)
+            {
+                double l = trend.FittedAtQuadrature[j];
+                if (!(l > 0) || !double.IsFinite(l)) continue;
+                w += q.Weights[j];
+                sl += q.Weights[j] * l;
+                sll += q.Weights[j] * Math.Log(l);
+            }
+            if (w > 0)
+            {
+                meanLambda = sl / w;
+                meanLogLambda = sll / w;
+            }
+        }
         var (par, value, evals) = FitContrast(kind, stat, f.R, obs, lambda, rMin, rMax);
         var fitted = Theoretical(kind, stat, par, f.R);
         double phi, scale, mu;
@@ -353,21 +378,21 @@ public sealed class ClusterModel : IPointProcessModel
                 kappa = par[0];
                 scale = Math.Sqrt(par[1]);
                 phi = 1 / (4 * Math.PI * par[0] * par[1]);
-                mu = lambda / par[0];
+                mu = meanLambda / par[0];
                 psib = phi / (1 + phi);
                 break;
             case ClusterKind.MaternCluster:
                 kappa = par[0];
                 scale = par[1];
                 phi = 1 / (Math.PI * par[1] * par[1] * par[0]);
-                mu = lambda / par[0];
+                mu = meanLambda / par[0];
                 psib = phi / (1 + phi);
                 break;
             default:
                 sigma2 = par[0];
                 scale = par[1];
                 phi = Math.Exp(par[0]) - 1;
-                mu = Math.Log(lambda) - par[0] / 2;
+                mu = meanLogLambda - par[0] / 2;
                 break;
         }
         var summary = new ClusterFitSummary
@@ -398,6 +423,7 @@ public sealed class ClusterModel : IPointProcessModel
             R = f.R.ToArray(),
             Observed = obs.ToArray(),
             Fitted = fitted,
+            TrendSummary = trend?.Summary,
         };
         return new ClusterModel(summary, x.Window, trend, x.Count);
     }
