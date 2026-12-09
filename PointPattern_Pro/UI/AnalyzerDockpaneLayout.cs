@@ -1,4 +1,4 @@
-using ArcGIS.Desktop.Framework;
+﻿using ArcGIS.Desktop.Framework;
 using ArcGIS.Desktop.Framework.Contracts;
 using System;
 using System.Collections.Generic;
@@ -90,14 +90,17 @@ namespace PointPattern_Pro.UI
         }
     }
 
-    /// <summary>Una pestaña del analizador: su clave (nombre de <see cref="AnalyzerTab"/>) y su título.</summary>
-    internal sealed record TabDefinition(AnalyzerTab Tab, string Title)
+    /// <summary>
+    /// Una pestaña del analizador: su clave (nombre de <see cref="AnalyzerTab"/>), su título, una ayuda de una línea y
+    /// lo que necesita para abrirse.
+    /// </summary>
+    internal sealed record TabDefinition(AnalyzerTab Tab, string Title, string Hint, TabRequirement Requirement)
     {
         public string Key => Tab.ToString();
     }
 
     /// <summary>
-    /// Diseño del panel (v0.6): pestañas que se cierran, se vuelven a abrir y se ordenan; grupos colapsables; y la
+    /// Diseño del panel (v0.6; tira de pasos desde el panel único): pestañas que se cierran, se vuelven a abrir y se ordenan; grupos colapsables; y la
     /// pestaña Simulación, separada de Modelos.
     /// </summary>
     internal partial class AnalyzerDockpaneViewModel
@@ -105,14 +108,22 @@ namespace PointPattern_Pro.UI
         /// <summary>Pestañas en su orden por defecto (el de <see cref="AnalyzerTab"/>).</summary>
         internal static readonly IReadOnlyList<TabDefinition> TabDefinitions = new[]
         {
-            new TabDefinition(AnalyzerTab.NearestNeighbour, "Vecino más cercano"),
-            new TabDefinition(AnalyzerTab.Quadrats, "Cuadrantes"),
-            new TabDefinition(AnalyzerTab.Kernel, "Densidad kernel"),
-            new TabDefinition(AnalyzerTab.Interaction, "Interacción"),
-            new TabDefinition(AnalyzerTab.Marks, "Marcas"),
-            new TabDefinition(AnalyzerTab.Models, "Modelos"),
-            new TabDefinition(AnalyzerTab.Covariate, "Covariable"),
-            new TabDefinition(AnalyzerTab.Simulation, "Simulación"),
+            new TabDefinition(AnalyzerTab.NearestNeighbour, "Vecino más cercano",
+                "Intensidad λ, distancias al vecino más cercano, Clark-Evans, ANN(k) y test Monte Carlo.", TabRequirement.Points),
+            new TabDefinition(AnalyzerTab.Quadrats, "Cuadrantes",
+                "Conteos por cuadrante o por teselas de una covariable, χ² e índice de Morisita.", TabRequirement.Points),
+            new TabDefinition(AnalyzerTab.Kernel, "Densidad kernel",
+                "Superficie de intensidad con corrección de borde, como ráster en el mapa.", TabRequirement.Points),
+            new TabDefinition(AnalyzerTab.Interaction, "Interacción",
+                "Funciones K, L, g, G, F y J con envolventes Monte Carlo y tests DCLF y MAD.", TabRequirement.Points),
+            new TabDefinition(AnalyzerTab.Marks, "Marcas",
+                "Funciones cruzadas, conexión de marcas, riesgo relativo y segregación.", TabRequirement.Points),
+            new TabDefinition(AnalyzerTab.Models, "Modelos",
+                "Ajuste de modelos de Poisson, Gibbs y Cox, diagnóstico y comparación por AIC.", TabRequirement.Points),
+            new TabDefinition(AnalyzerTab.Covariate, "Covariable",
+                "ρ(z): intensidad en función de un ráster o de la distancia a una capa.", TabRequirement.Points),
+            new TabDefinition(AnalyzerTab.Simulation, "Simulación",
+                "Patrones simulados con parámetros dados o del último modelo ajustado.", TabRequirement.None),
         };
 
         private List<string> _tabOrder = TabDefinitions.Select(t => t.Key).ToList();
@@ -141,6 +152,7 @@ namespace PointPattern_Pro.UI
 
         internal void SetTabVisible(string key, bool visible)
         {
+            if (key == DataDefinition.Key) return; // Datos no se cierra.
             if (visible) _hiddenTabs.Remove(key);
             else _hiddenTabs.Add(key);
             if (!visible && SelectedTab == TabIndex(key))
