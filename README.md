@@ -179,21 +179,29 @@ Monte Carlo con 599 simulaciones da p = 1/600 tanto bajo CSR como con λ proporc
 
 ## Diseño del panel
 
-- **Pestañas**: Vecino más cercano, Cuadrantes, Densidad kernel, Interacción, Marcas, Modelos, Covariable y **Simulación**.
-  La sección Datos (arriba) es fija. Cada pestaña se cierra con la × de su encabezado y se vuelve a abrir desde el botón
-  **«Pestañas ▾»** (casillas por pestaña) o con su botón de la cinta. Se reordenan arrastrando el encabezado (soltando
-  sobre la mitad izquierda o derecha de otra) o con el menú contextual del encabezado («Mover a la izquierda», «Mover a la
-  derecha», «Cerrar la pestaña»). «Pestañas ▾» también tiene «Expandir todos los grupos», «Colapsar todos los grupos» y
-  «Restablecer diseño».
+- **Panel único con una pestaña por paso**: una tira de pestañas numeradas arriba del panel — 1 · Datos, Vecino más
+  cercano, Cuadrantes, Densidad kernel, Interacción, Marcas, Modelos, Covariable y **Simulación** — y debajo el
+  contenido del paso activo. Con el panel estrecho las pestañas pasan a otra fila sin cambiar de orden. «Datos» es
+  siempre el paso 1 y el botón «Analizador de patrones» de la cinta abre esa pestaña; cada otro botón de la cinta abre
+  su pestaña. El botón **«Siguiente: …»** al pie del paso pasa a la pestaña siguiente.
+- **Pestañas habilitadas según los datos**: sin capa de puntos solo se abren Datos y Simulación; las demás aparecen
+  atenuadas y su ayuda dice qué falta. Si un botón de la cinta (o el proyecto guardado) pide una pestaña deshabilitada,
+  el panel muestra Datos y abre esa pestaña en cuanto se elige la capa.
+- **Diseño**: cada pestaña (salvo Datos) se cierra con su × y se vuelve a abrir desde **«Pestañas ▾»** (casillas por
+  pestaña) o con su botón de la cinta. Se reordenan arrastrándolas (soltando sobre la mitad izquierda o derecha de otra)
+  o con su menú contextual («Mover a la izquierda», «Mover a la derecha», «Cerrar la pestaña»). «Pestañas ▾» también
+  tiene «Expandir todos los grupos», «Colapsar todos los grupos» y «Restablecer diseño». El contenido de cada pestaña se
+  crea una vez y se oculta al cambiar, así que gráficos, listas y resultados se conservan.
 - **Simulación**: «Qué simular» = «Un modelo con parámetros dados» (CSR, Gibbs, Cox o Poisson con λ ∝ ráster) o «El
   último modelo ajustado (pestaña Modelos)», con los patrones, la semilla y el botón «Simular». Los botones de la cinta
   «Simular con parámetros» y «Simular modelo» abren esta pestaña con la opción correspondiente. La lista «Análisis» de
   Modelos queda en «Ajustar un modelo» y «Comparar los modelos ajustados (AIC)».
-- **Grupos colapsables**: abiertos por defecto Datos, Curva ANN(k), Test Monte Carlo, Envolventes Monte Carlo y tests
+- **Grupos colapsables**: abiertos por defecto Curva ANN(k), Test Monte Carlo, Envolventes Monte Carlo y tests
   globales (Interacción y Marcas), Covariables y tendencia, Diagnóstico y salidas, Modelo y parámetros, Área y Patrones y
   semilla; cerrados por defecto los avanzados: Opciones avanzadas (densidad kernel: población y tamaño de celda),
   Distancias (r máximo), Cuadratura (avanzado) y Opciones del estimador (ρ(z)).
-- El orden, las pestañas cerradas, el estado de cada grupo y la opción de Simulación se guardan con el proyecto.
+- El orden, las pestañas cerradas, la pestaña activa, el estado de cada grupo y la opción de Simulación se guardan con el
+  proyecto.
 
 ## Validación
 

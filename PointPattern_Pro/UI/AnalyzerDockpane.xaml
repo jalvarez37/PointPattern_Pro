@@ -22,10 +22,48 @@
                 <Setter Property="Padding" Value="12,4"/>
                 <Setter Property="HorizontalAlignment" Value="Left"/>
             </Style>
+            <!-- Aspecto de cada pestaña de la tira (no se toca ItemContainerStyle: se heredan los colores de Pro). -->
+            <DataTemplate x:Key="StepTabTemplate">
+                <Border x:Name="TabBorder" Padding="6,3,4,3" BorderThickness="0,0,0,2" BorderBrush="Transparent"
+                        Background="Transparent" ToolTip="{Binding ToolTip}" ToolTipService.ShowOnDisabled="True">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="TabText" Text="{Binding Header}" VerticalAlignment="Center"/>
+                        <Button Content="×" Padding="3,-2,3,0" Margin="6,0,0,0" BorderThickness="0" Background="Transparent"
+                                FontSize="12" Focusable="False" Cursor="Hand" Click="CloseTab_Click"
+                                ToolTip="Cerrar la pestaña (se vuelve a abrir desde «Pestañas ▾» o con su botón de la cinta)"
+                                Visibility="{Binding CanClose, Converter={StaticResource BoolToVis}}"/>
+                    </StackPanel>
+                </Border>
+                <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                        <Setter TargetName="TabText" Property="FontWeight" Value="Bold"/>
+                        <Setter TargetName="TabBorder" Property="BorderBrush" Value="#007AC2"/>
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding IsEnabled}" Value="False">
+                        <Setter TargetName="TabBorder" Property="Opacity" Value="0.45"/>
+                    </DataTrigger>
+                </DataTemplate.Triggers>
+            </DataTemplate>
         </ResourceDictionary>
     </UserControl.Resources>
 
-    <!-- Todo el panel se desplaza verticalmente cuando no cabe (pantallas pequeñas o dockpane bajo). -->
+    <!-- Panel único: tira de pestañas numeradas (fija arriba) y el contenido del paso activo, que se desplaza. -->
+    <DockPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="8,8,8,0">
+            <Button DockPanel.Dock="Right" VerticalAlignment="Top" Margin="6,2,0,0" Padding="8,1" Content="Pestañas ▾" Click="TabsMenu_Click"
+                    ToolTip="Mostrar u ocultar pestañas, restablecer el diseño, expandir o colapsar todos los grupos. Las pestañas se reordenan arrastrándolas o con su menú contextual."/>
+            <!-- ListBox con WrapPanel (no TabControl): con el panel estrecho las pestañas pasan a otra fila sin reordenarse. -->
+            <ListBox x:Name="StepStrip" ItemsSource="{Binding StepTabs}" SelectedItem="{Binding SelectedStep, Mode=TwoWay}"
+                     ItemTemplate="{StaticResource StepTabTemplate}" Background="Transparent" BorderThickness="0,0,0,1"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                     AllowDrop="True">
+                <ListBox.ItemsPanel>
+                    <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+            </ListBox>
+        </DockPanel>
+
+    <!-- El contenido se desplaza verticalmente cuando no cabe (pantallas pequeñas o dockpane bajo). -->
     <ScrollViewer x:Name="PaneScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <Grid Margin="8">
         <Grid.RowDefinitions>
@@ -35,40 +73,33 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- Datos de entrada -->
-        <StackPanel Grid.Row="0">
-            <DockPanel>
-                <Button DockPanel.Dock="Right" Padding="8,1" Content="Pestañas ▾" Click="TabsMenu_Click"
-                        ToolTip="Mostrar u ocultar pestañas, restablecer el diseño, expandir o colapsar todos los grupos. Las pestañas se reordenan arrastrando su encabezado o con su menú contextual."/>
-                <TextBlock/>
-            </DockPanel>
-            <Expander Style="{DynamicResource Group}" Header="Datos" IsExpanded="{Binding Expanders[data]}" Margin="0,2,0,0"><StackPanel>
-            <TextBlock Style="{StaticResource Label}" Text="Capa de puntos (sistema proyectado)"/>
-            <DockPanel>
-                <Button DockPanel.Dock="Right" Margin="4,0,0,0" Padding="6,0" Content="↻"
-                        ToolTip="Actualizar la lista de capas" Command="{Binding RefreshLayersCommand}"/>
-                <ComboBox ItemsSource="{Binding PointLayers}" SelectedItem="{Binding PointLayer}" DisplayMemberPath="Name"/>
-            </DockPanel>
-            <CheckBox Margin="0,4,0,0" Content="Solo las entidades seleccionadas" IsChecked="{Binding SelectedOnly}"/>
-            <TextBlock Style="{StaticResource Label}" Text="Ventana de estudio"/>
-            <ComboBox ItemsSource="{Binding WindowLayers}" SelectedItem="{Binding WindowLayer}" DisplayMemberPath="Name"
-                      ToolTip="Una capa de polígonos, o una geometría envolvente mínima de los puntos (métodos de Minimum Bounding Geometry)."/>
-            <Border Margin="0,6,0,0" Padding="6,4" BorderThickness="3,0,0,0" BorderBrush="#E8A33D"
-                    Visibility="{Binding HasWindowWarning, Converter={StaticResource BoolToVis}}">
-                <TextBlock Text="{Binding WindowWarning}" TextWrapping="Wrap" FontSize="11"/>
+        <!-- Un hijo por paso, creado una vez y oculto con Visibility (los gráficos no se vuelven a enlazar). -->
+        <Grid x:Name="Host" Grid.Row="0" Margin="0,4,0,0">
+            <Border Tag="Data" Visibility="Collapsed">
+                <StackPanel Margin="6">
+                    <TextBlock Style="{StaticResource Label}" Text="Capa de puntos (sistema proyectado)"/>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Margin="4,0,0,0" Padding="6,0" Content="↻"
+                                ToolTip="Actualizar la lista de capas" Command="{Binding RefreshLayersCommand}"/>
+                        <ComboBox ItemsSource="{Binding PointLayers}" SelectedItem="{Binding PointLayer}" DisplayMemberPath="Name"/>
+                    </DockPanel>
+                    <CheckBox Margin="0,4,0,0" Content="Solo las entidades seleccionadas" IsChecked="{Binding SelectedOnly}"/>
+                    <TextBlock Style="{StaticResource Label}" Text="Ventana de estudio"/>
+                    <ComboBox ItemsSource="{Binding WindowLayers}" SelectedItem="{Binding WindowLayer}" DisplayMemberPath="Name"
+                              ToolTip="Una capa de polígonos, o una geometría envolvente mínima de los puntos (métodos de Minimum Bounding Geometry)."/>
+                    <Border Margin="0,6,0,0" Padding="6,4" BorderThickness="3,0,0,0" BorderBrush="#E8A33D"
+                            Visibility="{Binding HasWindowWarning, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="{Binding WindowWarning}" TextWrapping="Wrap" FontSize="11"/>
+                    </Border>
+                    <TextBlock Style="{StaticResource Label}" Text="Unidades del informe"/>
+                    <ComboBox ItemsSource="{Binding ReportUnitList}" SelectedItem="{Binding ReportUnitChoice}" DisplayMemberPath="Name"
+                              ToolTip="Como rescale() de spatstat: distancias, áreas, intensidades, ejes, tablas e intercepto de los modelos en la unidad elegida. Los valores que escriba (σ, r, celda) van en esta unidad. Las capas se siguen guardando en las coordenadas del mapa."/>
+                    <CheckBox Margin="0,4,0,0" Content="Mostrar la ventana calculada en el mapa" IsChecked="{Binding ShowWindowOnMap}"
+                              ToolTip="Crea PP_Ventana en la geodatabase del proyecto cuando la ventana se calcula a partir de los puntos. Se reemplaza al cambiar."/>
+                    <Button Style="{StaticResource RunButton}" Content="Validar datos" Command="{Binding ValidateCommand}"/>
+                </StackPanel>
             </Border>
-            <TextBlock Style="{StaticResource Label}" Text="Unidades del informe"/>
-            <ComboBox ItemsSource="{Binding ReportUnitList}" SelectedItem="{Binding ReportUnitChoice}" DisplayMemberPath="Name"
-                      ToolTip="Como rescale() de spatstat: distancias, áreas, intensidades, ejes, tablas e intercepto de los modelos en la unidad elegida. Los valores que escriba (σ, r, celda) van en esta unidad. Las capas se siguen guardando en las coordenadas del mapa."/>
-            <CheckBox Margin="0,4,0,0" Content="Mostrar la ventana calculada en el mapa" IsChecked="{Binding ShowWindowOnMap}"
-                      ToolTip="Crea PP_Ventana en la geodatabase del proyecto cuando la ventana se calcula a partir de los puntos. Se reemplaza al cambiar."/>
-            <Button Style="{StaticResource RunButton}" Content="Validar datos" Command="{Binding ValidateCommand}"/>
-            </StackPanel></Expander>
-        </StackPanel>
-
-        <!-- Análisis -->
-        <TabControl x:Name="Tabs" Grid.Row="1" Margin="0,8,0,0">
-            <TabItem Header="Vecino más cercano" Tag="NearestNeighbour">
+            <Border Tag="NearestNeighbour" Visibility="Collapsed">
                 <StackPanel Margin="6">
                     <TextBlock TextWrapping="Wrap"
                                Text="Intensidad λ con su error estándar, distancias al vecino más cercano e índice de Clark-Evans."/>
@@ -145,8 +176,8 @@
                     <Button Style="{StaticResource RunButton}" Margin="0,4,0,0" Content="Guardar histograma como imagen…" Command="{Binding SaveMcPlotCommand}"
                             Visibility="{Binding HasMcPlot, Converter={StaticResource BoolToVis}}"/>
                 </StackPanel>
-            </TabItem>
-            <TabItem Header="Cuadrantes" Tag="Quadrats">
+            </Border>
+            <Border Tag="Quadrats" Visibility="Collapsed">
                 <StackPanel Margin="6">
                     <TextBlock TextWrapping="Wrap"
                                Text="Cuenta puntos en una grilla sobre la ventana, aplica el test χ² de Pearson frente a CSR y agrega los cuadrantes al mapa."/>
@@ -214,8 +245,8 @@
                     <Button Style="{StaticResource RunButton}" Content="Calcular y agregar capa al mapa" Command="{Binding QuadratCommand}"
                             ToolTip="Crea PP_Cuadrantes (grillas) o PP_Teselas (teselas de una covariable) en la geodatabase del proyecto con las estadísticas por celda, coloreada por intensidad observada. Reemplaza la de la corrida anterior."/>
                 </StackPanel>
-            </TabItem>
-            <TabItem Header="Densidad kernel" Tag="Kernel">
+            </Border>
+            <Border Tag="Kernel" Visibility="Collapsed">
                 <StackPanel Margin="6">
                     <TextBlock TextWrapping="Wrap"
                                Text="Estima la intensidad λ(u) y la agrega al mapa como ráster en la geodatabase del proyecto."/>
@@ -238,8 +269,8 @@
                     <Button Style="{StaticResource RunButton}" Content="Calcular y agregar al mapa" Command="{Binding KernelCommand}"
                             ToolTip="Crea PP_Densidad_&lt;kernel&gt; (PP_Densidad_Gaussiano, PP_Densidad_Cuartico, PP_Densidad_Disco…) en la geodatabase del proyecto. Reemplaza solo el ráster del mismo kernel, así puede comparar varios en el mapa."/>
                 </StackPanel>
-            </TabItem>
-            <TabItem Header="Interacción" Tag="Interaction">
+            </Border>
+            <Border Tag="Interaction" Visibility="Collapsed">
                 <StackPanel Margin="6">
                     <TextBlock TextWrapping="Wrap"
                                Text="Funciones resumen de segundo orden y de distancias, con envolventes Monte Carlo y tests globales para decidir entre CSR, agregación y regularidad."/>
@@ -326,8 +357,8 @@
                     <Button Style="{StaticResource RunButton}" Margin="0,4,0,0" Content="Guardar gráfico como imagen…" Command="{Binding SavePlotCommand}"
                             Visibility="{Binding HasPlot, Converter={StaticResource BoolToVis}}"/>
                 </StackPanel>
-            </TabItem>
-            <TabItem Header="Marcas" Tag="Marks">
+            </Border>
+            <Border Tag="Marks" Visibility="Collapsed">
                 <StackPanel Margin="6">
                     <TextBlock TextWrapping="Wrap"
                                Text="Patrones con marcas categóricas (especies, tipos): asociación entre tipos, probabilidad de cada tipo en el espacio y segregación."/>
@@ -465,8 +496,8 @@
                                 Visibility="{Binding HasMarkPlot, Converter={StaticResource BoolToVis}}"/>
                     </StackPanel>
                 </StackPanel>
-            </TabItem>
-            <TabItem Header="Modelos" Tag="Models">
+            </Border>
+            <Border Tag="Models" Visibility="Collapsed">
                 <StackPanel Margin="6">
                     <TextBlock TextWrapping="Wrap"
                                Text="Modelos de Poisson (intensidad constante, función de covariables o distinta por tipo), de Gibbs (inhibición: Strauss, núcleo duro, Geyer) y de Cox (cúmulos: Thomas, Matérn, LGCP), con diagnóstico y comparación. Para simularlos, use la pestaña Simulación."/>
@@ -670,8 +701,8 @@
                                 Visibility="{Binding HasEffectPlot, Converter={StaticResource BoolToVis}}"/>
                     </StackPanel>
                 </StackPanel>
-            </TabItem>
-            <TabItem Header="Covariable" Tag="Covariate">
+            </Border>
+            <Border Tag="Covariate" Visibility="Collapsed">
                 <StackPanel Margin="6">
                     <TextBlock TextWrapping="Wrap"
                                Text="Intensidad en función de una covariable, ρ(z), estimada sin modelo (rhohat de spatstat): ¿dónde hay más puntos según el valor de un ráster o la distancia a una capa?"/>
@@ -720,8 +751,8 @@
                     <Button Style="{StaticResource RunButton}" Margin="0,4,0,0" Content="Guardar gráfico como imagen…" Command="{Binding SaveRhoPlotCommand}"
                             Visibility="{Binding HasRhoPlot, Converter={StaticResource BoolToVis}}"/>
                 </StackPanel>
-            </TabItem>
-            <TabItem Header="Simulación" Tag="Simulation">
+            </Border>
+            <Border Tag="Simulation" Visibility="Collapsed">
                 <StackPanel Margin="6">
                     <TextBlock TextWrapping="Wrap"
                                Text="Genera patrones simulados y los agrega al mapa como PP_Simulacion: un modelo con los parámetros que escriba (aleatorio, regular, agregado o con λ proporcional a un ráster) o el último modelo ajustado en la pestaña Modelos."/>
@@ -831,8 +862,13 @@
                                 Visibility="{Binding IsRunning, Converter={StaticResource BoolToVis}}"/>
                     </StackPanel>
                 </StackPanel>
-            </TabItem>
-        </TabControl>
+            </Border>
+        </Grid>
+
+        <!-- Siguiente paso -->
+        <Button Grid.Row="1" Style="{StaticResource RunButton}" HorizontalAlignment="Right" Content="{Binding NextText}"
+                Command="{Binding NextCommand}" Visibility="{Binding HasNext, Converter={StaticResource BoolToVis}}"
+                ToolTip="Pasa a la pestaña siguiente de la tira."/>
 
         <!-- Estado -->
         <DockPanel Grid.Row="2" Margin="0,10,0,4">
@@ -853,4 +889,5 @@
                  PreviewMouseWheel="Results_PreviewMouseWheel"/>
     </Grid>
     </ScrollViewer>
+    </DockPanel>
 </UserControl>

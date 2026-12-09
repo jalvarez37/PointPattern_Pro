@@ -1,4 +1,4 @@
-using ArcGIS.Desktop.Core;
+﻿using ArcGIS.Desktop.Core;
 using ArcGIS.Desktop.Framework;
 using ArcGIS.Desktop.Framework.Contracts;
 using ArcGIS.Desktop.Framework.Threading.Tasks;
@@ -20,7 +20,7 @@ using System.Windows.Input;
 
 namespace PointPattern_Pro.UI
 {
-    /// <summary>Pestañas del analizador, en el orden en que aparecen.</summary>
+    /// <summary>Pestañas del analizador (el número se guarda en el proyecto; el orden visible lo da el diseño).</summary>
     internal enum AnalyzerTab
     {
         NearestNeighbour = 0,
@@ -31,6 +31,8 @@ namespace PointPattern_Pro.UI
         Models = 5,
         Covariate = 6,
         Simulation = 7,
+        /// <summary>Datos de entrada: siempre el primer paso. Va al final del enum para no cambiar los números guardados.</summary>
+        Data = 8,
     }
 
     /// <summary>Una capa, o un método de geometría envolvente para la ventana, en una lista desplegable.</summary>
@@ -123,6 +125,7 @@ namespace PointPattern_Pro.UI
             ActiveMapViewChangedEvent.Subscribe(_ => RefreshLayersOnUi());
             LayersAddedEvent.Subscribe(_ => RefreshLayersOnUi());
             LayersRemovedEvent.Subscribe(_ => RefreshLayersOnUi());
+            HookSteps();
         }
 
         /// <summary>Muestra el dockpane en la pestaña indicada.</summary>
@@ -132,6 +135,12 @@ namespace PointPattern_Pro.UI
             // Un botón de la cinta vuelve a abrir su pestaña si estaba cerrada.
             if (!pane.IsTabVisible(tab.ToString())) pane.SetTabVisible(tab.ToString(), true);
             pane.SelectedTab = (int)tab;
+            // Sin capa de puntos se muestra Datos; la pestaña pedida se abre sola al elegir la capa.
+            if (pane.SelectedStep?.Tab != tab)
+            {
+                var def = TabDefinitions.FirstOrDefault(d => d.Tab == tab);
+                if (def != null) pane.Status = $"Elija una capa de puntos para abrir «{def.Title}».";
+            }
             pane.Activate();
         }
 
@@ -251,7 +260,7 @@ namespace PointPattern_Pro.UI
             }
         }
 
-        private int _selectedTab;
+        private int _selectedTab = (int)AnalyzerTab.Data; // un panel nuevo empieza en «1 · Datos»
         public int SelectedTab
         {
             get => _selectedTab;
@@ -773,7 +782,7 @@ namespace PointPattern_Pro.UI
 
     internal class ShowAnalyzerButton : ShowAnalyzerButtonBase
     {
-        protected override AnalyzerTab Tab => AnalyzerTab.NearestNeighbour;
+        protected override AnalyzerTab Tab => AnalyzerTab.Data;
     }
 
     internal class NearestNeighbourButton : ShowAnalyzerButtonBase
